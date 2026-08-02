@@ -1,0 +1,4 @@
+[04:36:20] harness run (all four components live)
+(eval):2: command not found: setsid
+[04:47:30] harness run (all four components live)
+[05:18:14] harness run (all four components live)

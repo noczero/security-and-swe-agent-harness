@@ -28,6 +28,35 @@ instance:
 The model was not incapable. The scaffolding lost a solved task. That is the gap being closed, and
 it is why the lift is worth measuring rather than assumed.
 
+### Do those failures generalise, or was one instance unrepresentative?
+
+Choosing components from a single trajectory risks fixing something that only happened once, so the
+whole scored baseline was measured (`python -m swe_harness.failure_modes results/baseline`):
+
+| instance | exit | commands | distinct | max repeat | submitted |
+| --- | --- | ---: | ---: | ---: | --- |
+| `django__django-11790` | LimitsExceeded | 39 | 37 | 2 | no |
+| `django__django-11848` | LimitsExceeded | 40 | 12 | **29** | no |
+| `django__django-11880` | LimitsExceeded | 40 | 16 | **24** | no |
+| `django__django-12262` | APIConnectionError | 8 | 8 | 1 | no |
+| `django__django-12708` | LimitsExceeded | 39 | 29 | 6 | no |
+| `sphinx-doc__sphinx-7757` | LimitsExceeded | 38 | 36 | 2 | no |
+| `sphinx-doc__sphinx-8035` | LimitsExceeded | 39 | 38 | 2 | no |
+| `sphinx-doc__sphinx-9698` | Submitted | 37 | 35 | 2 | **yes** |
+
+- Never submitted, the submission gate's target: **7 of 8**
+- Never even ran `git diff`: **7 of 8**
+- Repeated one command 3+ times, loop detection's target: **3 of 8** (worst: 29 and 24 repeats)
+- Redundant commands overall: **69 of 280 (25%)**
+
+Two things follow. The **submission gate is the highest-value component** — it addresses 7 of 8
+instances, not the 1 the original trajectory suggested. And the single instance the baseline
+resolved is *also the only one that ever ran `git diff`*: submitting was the differentiator, not
+problem-solving ability. Loop detection is narrower than it first appeared — real on 3 of 8, but not
+the dominant failure.
+
+This reordering came from measuring rather than from the one trajectory the design started with.
+
 ## Decisions and trade-offs
 
 **Budget parity is defined as LLM calls.** Both runs get 40 model calls per instance. Deterministic
