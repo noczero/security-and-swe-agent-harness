@@ -1,0 +1,20 @@
+==> instances: django__django-11880|sphinx-doc__sphinx-9698|django__django-11790|django__django-11848|django__django-12262|sphinx-doc__sphinx-8035|django__django-12708|sphinx-doc__sphinx-7757
+==> step_limit=40 model=ollama_chat/swebench-qwen35-9b out=results/baseline
+This is mini-swe-agent version 2.4.6.
+Check the v2 migration guide at https://klieret.short.gy/mini-v2-migration
+Loading global config from '/Users/satrya/Library/Application 
+Support/mini-swe-agent/.env'
+minisweagent: INFO: Results will be saved to results/baseline                   
+Logging to 'results/baseline/minisweagent.log'
+minisweagent: INFO: Loading dataset princeton-nlp/SWE-Bench_Verified, split     
+test...                                                                         
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+minisweagent: INFO: Instance filter: 500 -> 8 instances                         
+minisweagent: INFO: Running on 8 instances...                                   
+minisweagent: INFO: Building agent config from specs: ['swebench.yaml',         
+'agent.step_limit=40', 'model.model_kwargs.temperature=0']                      
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-8cf191e7 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-11790:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-8cf191e7 with ID 
+9f563352788782492d757ec3fb094281b0b23b67cb0d28ff21c95cbdb6c733e8                

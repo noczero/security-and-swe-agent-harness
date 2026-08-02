@@ -1,0 +1,26 @@
+FROM SetneufPT/Qwen3.5-9B-Coder_Q4_256k_ABL_16GB-GPU
+
+# Deterministic decoding — the baseline and the harness must differ only in
+# scaffolding, never in sampling.
+PARAMETER temperature 0
+PARAMETER top_p 1
+PARAMETER top_k 0
+PARAMETER min_p 0
+PARAMETER repeat_penalty 1
+PARAMETER seed 0
+
+# Measured, not estimated: Qwen3.5-9B caches KV on only 8 of its 32 layers
+# (hybrid attention), so 128k costs 2176 MiB with q8_0 cache + flash attention
+# (see scripts/setup.sh for the required OLLAMA_* env vars) — not the ~17 GB a
+# naive all-layers estimate predicts. The upstream tag's 256k default is
+# therefore affordable too; 128k is chosen because the agent reached only
+# ~29k tokens in ~12 steps, so this is already ~4x observed need.
+PARAMETER num_ctx 131072
+
+# The upstream tag's shipped output budget, kept deliberately. Lowering this to
+# 4096 caused four finish_reason=length cutoffs mid-heredoc and killed a run.
+PARAMETER num_predict 8192
+
+# The upstream tag bakes in an "expert web developer" system prompt; the agent
+# supplies its own, and this one must not leak into the run.
+SYSTEM ""
