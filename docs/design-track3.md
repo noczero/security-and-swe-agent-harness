@@ -1,0 +1,114 @@
+# Track 3 — SWE agent: design document
+
+## What was built
+
+A harness that wraps `mini-swe-agent`'s control loop and recovers tasks the reference agent loses,
+holding the model, decoding, seed and LLM-call budget identical so any difference is attributable
+to scaffolding alone.
+
+The harness is a subclass of the reference agent's own benchmark agent, and the harness run goes
+through mini-swe-agent's **unmodified** SWE-bench runner with one symbol swapped: the agent class.
+The model layer, container layer, dataset filter and scoring path are the same objects in both
+runs. This was chosen over writing a fresh agent precisely because it removes the need to argue
+that the plumbing is equivalent — it is the same plumbing.
+
+## Why these four components
+
+Nothing here was chosen from a list of good ideas. The first baseline run was captured in full and
+each component targets something it actually did on `django__django-11880`, the *easiest* pinned
+instance:
+
+| Observed failure | Component |
+| --- | --- |
+| Applied the correct fix via `sed`; the escape produced one space of indentation, the file stopped parsing, and nothing noticed | Post-edit syntax validation |
+| Issued one identical failing command **24 of 40 steps**; only 14 of 40 commands were distinct | Loop detection |
+| Never ran `git diff`, never submitted — a nearly-correct fix was discarded | Verifier-gated submission |
+| Hand-wrote a `sed` regex for an indentation-sensitive edit | Structured replace tool |
+
+The model was not incapable. The scaffolding lost a solved task. That is the gap being closed, and
+it is why the lift is worth measuring rather than assumed.
+
+## Decisions and trade-offs
+
+**Budget parity is defined as LLM calls.** Both runs get 40 model calls per instance. Deterministic
+harness machinery — the syntax probe, `git diff`, the emptiness check — costs none, because the
+model is the capability under test and scaffolding is not extra intelligence. This falls out of
+mini-swe-agent's own accounting rather than being bolted on: `step_limit` is enforced against
+`n_calls`, which only the model query increments. It is conservative toward the baseline, which
+already spends model calls on its own submit sequence. The alternative — charging every shell
+command — would have handicapped the harness for adding safety checks.
+
+**k = 1, reported as pass@1.** Decoding was verified deterministic (three identical requests, byte-
+identical output), so pass@k degenerates to pass@1: extra attempts would reproduce the first
+exactly. Making k>1 meaningful would require varying seeds, which measures *sampling variance*
+rather than *harness quality* — the wrong quantity for this comparison — at roughly triple the
+runtime. **Caveat:** this verifies sampling determinism for a fixed prompt. Inside an agent loop the
+prompt depends on container output, which can carry timestamps and other varying content, so runs
+are deterministic *given identical observations*, not guaranteed bit-identical end to end.
+
+**Step limit 40.** The shipped default of 250 is unreachable at ~60–90 s per step. 40 is not a
+strawman for the baseline: in the captured run it had roughly 16 productive steps and lost the rest
+to a loop, so it failed for reasons the harness addresses rather than for want of budget.
+
+**The replace tool ships as a container command, not a second tool schema.** mini-swe-agent
+hardcodes a single `bash` tool and rejects any other, so adding one would mean modifying the model
+layer — the layer that must stay identical between runs. The agent still sees exactly one tool;
+only the commands available to it differ.
+
+**Validation is deliberately blind to the benchmark's tests.** The submission gate checks that a
+patch exists and that what the agent produced still parses. It does **not** run `FAIL_TO_PASS`:
+consulting the graded tests would leak the evaluation into the agent. This is a real limitation of
+how strong "verified submission" is here, and it is stated rather than glossed.
+
+## What did not work, and corrections
+
+**A KV-cache estimate that was wrong by ~4×.** I calculated that the model's 256k context was
+physically impossible on 18 GB, assuming all 32 layers cache KV. The load log showed Qwen3.5-9B
+caches on **only 8 of 32 layers** (hybrid attention): 128k costs 2.1 GB, not the ~17 GB projected.
+The "impossible" claim was wrong and the context window was raised accordingly.
+
+**A baseline run discarded because of my own error.** I had set `num_predict` to 4096 in the derived
+model; the upstream tag ships 8192. That halved the output budget and contributed to four
+`finish_reason=length` cutoffs that ended the run. The result is discarded rather than reported —
+it stands only as a pipeline proof and a source of failure-mode evidence.
+
+**Model provenance.** The pinned model is a community fine-tune of an *abliterated* Qwen3.5-9B with
+no stated license, chosen by the project owner over my recommendation of the official `qwen3.5:9b`
+build. The concern was unauditable provenance and an unknown chat template. The template risk was
+retired empirically — the tag holds both of mini-swe-agent's response contracts 3/3, and multi-turn
+history is preserved — but the provenance caveat stands.
+
+**Infrastructure that shaped the work.** No arm64 SWE-bench images exist, so everything runs under
+x86 emulation. `litellm` had to be pinned to 1.91.4 because 1.92+ ships a Rust extension needing a
+newer Cargo than this host has. Colima's VM was reduced from 8 GB to 4 GB to fit the model's
+context; switching it to Rosetta would speed up evaluation substantially but requires recreating the
+VM, which would have destroyed unrelated user data volumes, so it was declined.
+
+## Known limitations
+
+- **A single model, and a small one.** A 9B local model may resolve few or no instances. If the
+  baseline scores zero, the lift may be small or zero, and that is reported as-is.
+- **Eight instances is a small sample.** One instance moving is a 12.5-point swing; the per-instance
+  table matters more than the headline.
+- **Verification is syntactic, not behavioural** (see above).
+- **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
+  caught.
+- **k=1 measures no run-to-run variance** by design.
+
+## Next steps
+
+1. Behavioural verification: have the harness run the agent's *own* reproduction script before
+   submitting — still blind to `FAIL_TO_PASS`, but stronger than a parse check.
+2. Cycle detection over a window rather than exact consecutive repeats.
+3. A stronger model on the same harness, to separate scaffolding lift from capability ceiling.
+4. Widen to the full 50-instance Verified Mini pool for a sample that supports a real claim.
+
+## Time invested and scope
+
+Roughly one working day of concentrated effort, most of it spent on de-risking rather than code:
+pinning the toolchain, proving the pipeline end to end, and capturing the baseline failure that
+determined the design. The harness itself is a few hundred lines.
+
+**Scope reductions:** Track 1 and Track 2 were not attempted — the brief prefers one track executed
+well, and the local-model route consumed the wall-clock budget that a second track would have
+needed. Nothing in Track 3's planned scope was cut; all four harness components were built.
