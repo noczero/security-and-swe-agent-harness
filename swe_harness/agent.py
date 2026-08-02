@@ -12,9 +12,15 @@ definition (budget = LLM calls) rather than a special case bolted on.
 
 from __future__ import annotations
 
+import base64
+import inspect
 import re
 
 from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
+
+from swe_harness import replace_tool
+
+REPLACE_TOOL_PATH = "/usr/local/bin/hreplace"
 
 # How many consecutive identical commands before the harness intervenes. The
 # captured baseline issued one identical command 24 times; 3 catches a loop early
@@ -60,6 +66,7 @@ class HarnessAgent(ProgressTrackingAgent):
         self._syntax_broken = False
         self._last_command: str | None = None
         self._repeat_count = 0
+        self._replace_tool_installed = False
 
     # --- loop detection ----------------------------------------------------
 
@@ -147,6 +154,47 @@ class HarnessAgent(ProgressTrackingAgent):
                 )
             )
 
+    # --- structured replace tool -------------------------------------------
+
+    def _install_replace_tool(self) -> None:
+        """Ship the replace utility into the container and tell the agent it exists.
+
+        Delivered as a container command rather than as a second tool schema so
+        the model layer stays byte-identical to the baseline's — the agent still
+        sees exactly one `bash` tool, and only its available commands differ.
+        """
+        self._replace_tool_installed = True
+        source = "#!/usr/bin/env python3\n" + inspect.getsource(replace_tool)
+        encoded = base64.b64encode(source.encode()).decode()
+        try:
+            self.env.execute(
+                {"command": f"echo {encoded} | base64 -d > {REPLACE_TOOL_PATH} && chmod +x {REPLACE_TOOL_PATH}"}
+            )
+        except Exception:
+            return  # Without it the agent simply falls back to sed.
+
+        self.add_messages(
+            self.model.format_message(
+                role="user",
+                content=(
+                    "<harness_tool>\n"
+                    f"A safe edit command is available at `{REPLACE_TOOL_PATH}`. Prefer it over "
+                    "`sed` for source edits: `sed` escapes are easy to get wrong and a botched "
+                    "one silently corrupts indentation. This replaces text literally and fails "
+                    "loudly unless it matches exactly once.\n\n"
+                    "    hreplace path/to/file.py <<'HEOF'\n"
+                    "    <<<OLD\n"
+                    "        the exact lines to replace, with their real indentation\n"
+                    "    <<<NEW\n"
+                    "        the replacement lines, with their real indentation\n"
+                    "    <<<END\n"
+                    "    HEOF\n"
+                    "</harness_tool>"
+                ),
+                extra={"harness_intervention": "replace_tool_installed"},
+            )
+        )
+
     # --- verifier-gated submission -----------------------------------------
 
     def _budget_nearly_spent(self) -> bool:
@@ -199,6 +247,8 @@ class HarnessAgent(ProgressTrackingAgent):
         self.env.execute({"command": f"echo {SUBMIT_MARKER} && git diff"})
 
     def step(self) -> list[dict]:
+        if not self._replace_tool_installed:
+            self._install_replace_tool()
         if self._budget_nearly_spent():
             self._gate_submission()
         return super().step()

@@ -29,7 +29,7 @@ class TestTracerBullet:
         )
         result = run(agent)
 
-        assert env.commands[0] == "ls -la"
+        assert "ls -la" in env.commands, "the agent's own command must reach the environment"
         assert result["exit_status"], "run() must report an exit status"
 
     def test_stops_at_the_llm_call_budget(self, build_agent):
