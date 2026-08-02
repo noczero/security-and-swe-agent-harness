@@ -21,6 +21,12 @@ from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
 # while leaving room for a legitimate retry after an edit.
 LOOP_THRESHOLD = 3
 
+# LLM calls held back so the harness can still verify and submit after the agent
+# has had its turn. The captured baseline spent every step and submitted nothing.
+SUBMIT_RESERVE = 2
+
+SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+
 # Present in the probe command so tests can recognise it, and so the probe is
 # greppable in a trajectory when auditing what the harness did.
 SYNTAX_PROBE_MARKER = "__mswea_harness_syntax_probe__"
@@ -140,6 +146,62 @@ class HarnessAgent(ProgressTrackingAgent):
                     extra={"harness_intervention": "syntax_recovered"},
                 )
             )
+
+    # --- verifier-gated submission -----------------------------------------
+
+    def _budget_nearly_spent(self) -> bool:
+        limit = self.config.step_limit
+        return limit > 0 and self.n_calls >= max(1, limit - SUBMIT_RESERVE)
+
+    def _gate_submission(self) -> None:
+        """Verify, then submit, rather than trusting the agent to remember.
+
+        Deliberately blind to the benchmark's own FAIL_TO_PASS tests: consulting
+        them would leak the evaluation into the agent. Validation here is that a
+        patch exists and that what it produced still parses.
+        """
+        diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
+
+        if not diff:
+            self.add_messages(
+                self.model.format_message(
+                    role="user",
+                    content=(
+                        "<harness_intervention>\n"
+                        "You are nearly out of budget and `git diff` shows **no changes** to "
+                        "tracked files, so there is nothing to submit and this task will score "
+                        "zero. Stop investigating and edit the source file you believe is at "
+                        "fault now.\n"
+                        "</harness_intervention>"
+                    ),
+                    extra={"harness_intervention": "no_changes_to_submit"},
+                )
+            )
+            return
+
+        if problems := self._probe_syntax():
+            self.add_messages(
+                self.model.format_message(
+                    role="user",
+                    content=(
+                        "<harness_intervention>\n"
+                        "You have changes, but the harness will not submit them because the "
+                        "result does not parse. Fix this now or the work is lost:\n\n"
+                        f"{problems}\n"
+                        "</harness_intervention>"
+                    ),
+                    extra={"harness_intervention": "unparseable_patch"},
+                )
+            )
+            return
+
+        # Raises Submitted from the environment, which ends the run.
+        self.env.execute({"command": f"echo {SUBMIT_MARKER} && git diff"})
+
+    def step(self) -> list[dict]:
+        if self._budget_nearly_spent():
+            self._gate_submission()
+        return super().step()
 
     def execute_actions(self, message: dict) -> list[dict]:
         observations = super().execute_actions(message)

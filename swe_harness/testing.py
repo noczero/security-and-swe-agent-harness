@@ -8,6 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from minisweagent.exceptions import Submitted
+
+SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+
 
 class _Config:
     """Stand-in for the config object the real Model/Environment expose."""
@@ -92,10 +96,26 @@ class ScriptedEnvironment:
     def execute(self, action: dict, cwd: str = "", **_: Any) -> dict[str, Any]:
         command = action.get("command", "")
         self.commands.append(command)
-        for needle, result in self.responses:
+        result = dict(self.default)
+        for needle, response in self.responses:
             if needle in command:
-                return dict(result)
-        return dict(self.default)
+                result = dict(response)
+                break
+        self._check_finished(result)
+        return result
+
+    def _check_finished(self, result: dict) -> None:
+        """Mirror the real environment: the marker on line one ends the run."""
+        lines = (result.get("output") or "").lstrip().splitlines(keepends=True)
+        if lines and lines[0].strip() == SUBMIT_MARKER and result.get("returncode") == 0:
+            submission = "".join(lines[1:])
+            raise Submitted(
+                {
+                    "role": "exit",
+                    "content": submission,
+                    "extra": {"exit_status": "Submitted", "submission": submission},
+                }
+            )
 
     def get_template_vars(self, **_: Any) -> dict:
         return {}
