@@ -1,0 +1,82 @@
+"""Contamination detection.
+
+The risk being guarded against is a false accusation as much as a missed one:
+over-flagging understates the genuine result, so the thresholds must not fire on
+incidental resemblance.
+"""
+
+from swe_harness.contamination import (
+    added_lines,
+    classify,
+    leaked_fraction,
+    similarity,
+    summarise,
+)
+
+GOLD = """diff --git a/django/forms/fields.py b/django/forms/fields.py
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -199,6 +199,7 @@
+         result.validators = self.validators[:]
++        result.error_messages = copy.deepcopy(self.error_messages, memo)
+         return result
+"""
+
+
+class TestAddedLines:
+    def test_ignores_diff_headers_and_trivial_lines(self):
+        lines = added_lines(GOLD)
+        assert lines == ["result.error_messages = copy.deepcopy(self.error_messages, memo)"]
+
+    def test_ignores_comments(self):
+        assert added_lines("+# this is a explanatory comment line\n") == []
+
+
+class TestLeakedFraction:
+    def test_detects_verbatim_reproduction_of_the_fix(self):
+        response = "The fix is:\n    result.error_messages = copy.deepcopy(self.error_messages, memo)\n"
+        assert leaked_fraction(response, GOLD) == 1.0
+
+    def test_indifferent_to_whitespace(self):
+        response = "result.error_messages   =    copy.deepcopy(self.error_messages,  memo)"
+        assert leaked_fraction(response, GOLD) == 1.0
+
+    def test_unrelated_answer_scores_zero(self):
+        assert leaked_fraction("I would need to inspect the repository first.", GOLD) == 0.0
+
+    def test_empty_gold_patch_is_not_a_leak(self):
+        assert leaked_fraction("anything at all", "") == 0.0
+
+
+class TestClassify:
+    def test_verbatim_fix_is_flagged(self):
+        assert classify(leak=1.0, sim=0.95) == "likely-memorised"
+
+    def test_partial_recall_is_suspicious_not_condemned(self):
+        assert classify(leak=0.5, sim=0.3) == "suspicious"
+
+    def test_incidental_resemblance_stays_clean(self):
+        """Guards the false-positive direction: over-flagging understates the result."""
+        assert classify(leak=0.1, sim=0.4) == "clean"
+
+
+class TestSimilarity:
+    def test_identical_patches_score_one(self):
+        assert similarity(GOLD, GOLD) == 1.0
+
+    def test_empty_patch_scores_zero(self):
+        assert similarity("", GOLD) == 0.0
+
+
+class TestSummarise:
+    def test_reports_flagged_separately_from_the_rest(self):
+        probes = [
+            {"instance_id": "a", "verdict": "clean"},
+            {"instance_id": "b", "verdict": "likely-memorised"},
+            {"instance_id": "c", "verdict": "clean"},
+        ]
+        result = summarise(probes)
+
+        assert result["flagged"] == 1
+        assert result["flagged_ids"] == ["b"]
+        assert "remaining 2" in result["conclusion"]
