@@ -94,6 +94,26 @@ newer Cargo than this host has. Colima's VM was reduced from 8 GB to 4 GB to fit
 context; switching it to Rosetta would speed up evaluation substantially but requires recreating the
 VM, which would have destroyed unrelated user data volumes, so it was declined.
 
+**One baseline instance died on malformed tool-call output, and I deliberately did not fix it.**
+`django__django-12262` ended after 10 of its 40 calls with what litellm reports as an
+`APIConnectionError`, but the underlying error is the model's own output:
+
+```
+XML syntax error on line 54: element <parameter> closed by </function>
+```
+
+The pinned model intermittently emits tool-call syntax that Ollama's `qwen3.5` parser rejects, and
+the reference agent has no retry for it. This instance therefore never got a fair attempt, and it is
+reported as such rather than counted as an ordinary task failure.
+
+A retry would be a legitimate harness feature — the brief names "agentic recovery" explicitly — and
+it was tempting to add one. I did not, for two reasons. First, I noticed the need by watching the
+**scored** baseline, so building a fix against it would be fitting the harness to the graded run,
+which is precisely the kind of thing the evaluation-rigor criterion exists to catch. (The other four
+components came from a *discarded* pipeline-proof run, which is why they do not have this problem.)
+Second, adding an untested code path minutes before a three-hour run risks breaking the run outright.
+It is listed under Next steps instead.
+
 ## Known limitations
 
 - **A single model, and a small one.** A 9B local model may resolve few or no instances. If the
@@ -105,14 +125,19 @@ VM, which would have destroyed unrelated user data volumes, so it was declined.
 - **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
   caught.
 - **k=1 measures no run-to-run variance** by design.
+- **The model intermittently emits unparseable tool calls**, which kills a run outright. It cost the
+  baseline one of eight instances; neither agent recovers from it.
 
 ## Next steps
 
 1. **Run the repository's own tests in the submission gate** — the scope reduction above. Per-repo
    invocation plus the agent's own reproduction script, still blind to `FAIL_TO_PASS`.
-2. Cycle detection over a window rather than exact consecutive repeats.
-3. A stronger model on the same harness, to separate scaffolding lift from capability ceiling.
-4. Widen to the full 50-instance Verified Mini pool for a sample that supports a real claim.
+2. **Retry on malformed tool-call output** — the failure that cost the baseline
+   `django__django-12262`. Deliberately left out of this submission (see above); it belongs in a
+   version whose design is not informed by the scored run.
+3. Cycle detection over a window rather than exact consecutive repeats.
+4. A stronger model on the same harness, to separate scaffolding lift from capability ceiling.
+5. Widen to the full 50-instance Verified Mini pool for a sample that supports a real claim.
 
 ## Time invested and scope
 
