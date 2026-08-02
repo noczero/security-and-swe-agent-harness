@@ -1,0 +1,30 @@
+2026-08-03 04:36:20,805 - minisweagent - INFO - Loading dataset princeton-nlp/SWE-Bench_Verified, split test...
+2026-08-03 04:36:26,152 - minisweagent - INFO - Instance filter: 500 -> 8 instances
+2026-08-03 04:36:26,153 - minisweagent - INFO - Running on 8 instances...
+2026-08-03 04:36:26,153 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
+2026-08-03 04:36:27,344 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-600e41e6 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11790:latest sleep 2h
+2026-08-03 04:36:27,509 - minisweagent.environment - INFO - Started container minisweagent-600e41e6 with ID efd1bc5107e46ad93035a1047480689c5a2f5e1feb49a7c439ec3559937053ff
+2026-08-03 04:44:06,869 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-11790/django__django-11790.traj.json'
+2026-08-03 04:44:06,875 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-61caf858 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
+2026-08-03 04:44:07,054 - minisweagent.environment - INFO - Started container minisweagent-61caf858 with ID 926fe827640ea34fb8964780c54f434d9ac1296583de873be550fdcfbe498114
+2026-08-03 04:47:31,477 - minisweagent - INFO - Loading dataset princeton-nlp/SWE-Bench_Verified, split test...
+2026-08-03 04:47:36,394 - minisweagent - INFO - Instance filter: 500 -> 8 instances
+2026-08-03 04:47:36,395 - minisweagent - INFO - Skipping 1 existing instances
+2026-08-03 04:47:36,395 - minisweagent - INFO - Running on 7 instances...
+2026-08-03 04:47:36,395 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
+2026-08-03 04:47:37,652 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-f676c4c1 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
+2026-08-03 04:47:37,995 - minisweagent.environment - INFO - Started container minisweagent-f676c4c1 with ID 8c0a5e9cc513dc5579ab2871d6c589a534ec3cdaa2a329d9c7427478261496c4
+2026-08-03 05:18:16,134 - minisweagent - INFO - Loading dataset princeton-nlp/SWE-Bench_Verified, split test...
+2026-08-03 05:18:21,421 - minisweagent - INFO - Instance filter: 500 -> 8 instances
+2026-08-03 05:18:21,423 - minisweagent - INFO - Skipping 1 existing instances
+2026-08-03 05:18:21,423 - minisweagent - INFO - Running on 7 instances...
+2026-08-03 05:18:21,424 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
+2026-08-03 05:18:22,687 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-52f0dc2c -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
+2026-08-03 05:18:23,031 - minisweagent.environment - INFO - Started container minisweagent-52f0dc2c with ID 44d39bbd3288487f574642dd88e313821edd8fcebddd69719a8d70e039ca28e5
+2026-08-03 05:47:05,285 - minisweagent - INFO - Loading dataset princeton-nlp/SWE-Bench_Verified, split test...
+2026-08-03 05:47:10,575 - minisweagent - INFO - Instance filter: 500 -> 8 instances
+2026-08-03 05:47:10,576 - minisweagent - INFO - Skipping 1 existing instances
+2026-08-03 05:47:10,577 - minisweagent - INFO - Running on 7 instances...
+2026-08-03 05:47:10,577 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
+2026-08-03 05:47:11,882 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-e7ffb8af -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
+2026-08-03 05:47:12,137 - minisweagent.environment - INFO - Started container minisweagent-e7ffb8af with ID c9a754292965f086c60ca66d95783e647741e2c2aace0217a9b2fea9f714bb71

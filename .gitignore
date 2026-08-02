@@ -31,5 +31,5 @@ docs/agents/
 __pycache__/
 .pytest_cache/
 
-# Run outputs are deliverables, but trajectories are large — keep logs, see README
-results/**/minisweagent.log
+# results/ is evidence, not build output: the brief asks for the run logs and
+# reasoning traces of both runs, so trajectories and logs are both committed.
