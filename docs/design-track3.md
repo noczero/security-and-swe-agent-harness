@@ -136,6 +136,30 @@ model; the upstream tag ships 8192. That halved the output budget and contribute
 `finish_reason=length` cutoffs that ended the run. The result is discarded rather than reported —
 it stands only as a pipeline proof and a source of failure-mode evidence.
 
+**The structured replace tool has been the least reliable thing I built, and it is worth saying so
+plainly.** It shipped three separate environment bugs, and in the two harness runs completed so far
+it has never once performed a successful edit:
+
+| bug | effect |
+| --- | --- |
+| `from __future__ import annotations` | SyntaxError on Python 3.6 — the tool never started |
+| An em-dash in an error message | UnicodeEncodeError *while reporting an error*, on ASCII stdout |
+| `open()` without an explicit encoding | UnicodeDecodeError on any file containing a non-ASCII byte |
+
+All three are the same mistake: written for a modern UTF-8 Python, run inside a testbed pinned to
+3.6 with `LANG` and `LC_ALL` empty. The second run was *worse than the first* — an inert tool let the
+agent fall back to `sed`, while a crashing one consumed five calls on `django__django-11790` and
+produced no edits at all. Both partial runs are discarded rather than reported.
+
+The deeper problem was my verification, which was narrower than the failure every time: first the
+wrong shell (the container's default python3 is 3.11; the agent's is 3.6), then ASCII-only test
+files. It is now verified against the exact file that crashed, in the agent's own environment, with
+a check that non-ASCII bytes survive the write.
+
+**The honest reading is that the lift already measured came from the three components that worked.**
+Whether the fourth adds anything is still an open question at the time of writing, and if it adds
+nothing, that is the result.
+
 **Model provenance.** The pinned model is a community fine-tune of an *abliterated* Qwen3.5-9B with
 no stated license, chosen by the project owner over my recommendation of the official `qwen3.5:9b`
 build. The concern was unauditable provenance and an unknown chat template. The template risk was
@@ -179,6 +203,8 @@ It is listed under Next steps instead.
 - **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
   caught.
 - **k=1 measures no run-to-run variance** by design.
+- **The structured replace tool is unproven in a scored run.** Three environment bugs, no successful
+  edit in any completed run so far (see above).
 - **The model intermittently emits unparseable tool calls**, which kills a run outright. It cost the
   baseline one of eight instances; neither agent recovers from it.
 
@@ -205,6 +231,9 @@ determined the design. The harness itself is a few hundred lines.
    local-model route consumed the wall-clock budget a second track would have needed.
 2. **The submission gate does not run the repository's tests** (see above). All four harness
    components were built, but this component is weaker than specified.
+3. **The structured replace tool contributed nothing measurable.** It was built, but three
+   environment bugs meant it performed no successful edit in any completed run. The measured lift
+   comes from the other three components.
 
 Both are stated here rather than left for a reader to discover, because a code review caught the
 second one after the design doc had already claimed nothing was cut — which was wrong when written.
