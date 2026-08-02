@@ -6,16 +6,48 @@ seeds and budget**. The graded quantity is the **lift** between the two runs.
 
 Tracks 1 and 2 were not attempted — see [the design doc](docs/design-track3.md) for why.
 
-> **Status: runs in progress.** The harness is built and tested; the baseline and harness runs
-> are executing. `results/LIFT.md` holds the headline table once both are scored. Numbers are
-> not reported here until they exist — see [Results](#results).
+## Result
+
+| | resolved (pass@1) |
+| --- | --- |
+| `mini-swe-agent` (reference agent, unmodified) | **1/8** |
+| This harness | **2/8** |
+| **Lift** | **+1**, no regressions |
+
+Same model, decoding, seed, instance set and LLM-call budget in both runs; only the agent class
+differs. Per-instance table: [`results/LIFT.md`](results/LIFT.md).
+
+The gained instance is `django__django-11880` — the one whose failure the harness was designed
+from. Its trajectory shows the mechanism: loop detection fired twice, command diversity rose from
+the baseline's 16-of-40 distinct to 31-of-38, and the gate submitted a correctly indented patch.
+
+**Read the mechanism numbers alongside the score**, because they say more than +1 does:
+
+| | reference agent | harness |
+| --- | ---: | ---: |
+| Submitted a patch | 1/8 | **5/8** |
+| Redundant commands | 25% | **10%** |
+| Resolved | 1/8 | **2/8** |
+
+Submissions rose from 1 to 5 while resolutions rose from 1 to 2 — so **three patches were submitted
+that did not fix anything.** The gate can verify a patch exists and parses; it cannot verify the
+patch is correct, because it deliberately never runs the graded tests. The bottleneck has moved from
+"the agent never submits" to "the agent cannot tell a working fix from a plausible one." That is the
+most useful thing this run says, and the [design doc](docs/design-track3.md) treats it as such.
+
+> **A second harness run is in progress.** The structured replace tool was inert during the run
+> above — it crashed on every call under the testbed's Python 3.6 — so those numbers reflect *three*
+> working components. The tool is fixed and re-verified in the agent's real environment; the re-run
+> measures all four. The first run is preserved at `results/harness-v1-broken-replace-tool/` and its
+> result is reported here rather than discarded, because "three components achieved this" is a
+> genuine measurement. This section is updated when the re-run completes, whichever way it lands.
 
 ## Reproduce
 
 ```bash
 scripts/setup.sh                 # pinned toolchain + pinned model, one time
-scripts/run_baseline.sh          # reference agent, unmodified   (~6 h)
-scripts/run_harness.sh           # our harness                   (~6 h)
+scripts/run_baseline.sh          # reference agent, unmodified   (~2h45m measured)
+scripts/run_harness.sh           # our harness                   (~3h measured)
 scripts/evaluate.sh results/baseline
 scripts/evaluate.sh results/harness
 .venv/bin/python -m swe_harness.finalize    # lift table + contamination report
@@ -63,12 +95,18 @@ The harness runs through mini-swe-agent's **unmodified** SWE-bench runner with e
 swapped — the agent class. Everything else, including the model layer, is byte-identical between
 the two runs, so any difference is scaffolding by construction.
 
-## Results
+## Evidence
 
 `results/LIFT.md` — per-instance and overall, both runs, with the lift.
 `results/contamination.json` — memorisation probe and patch-similarity audit, reported separately
 from the lift.
 `results/baseline/`, `results/harness/` — full logs, trajectories and predictions for both runs.
+
+Regenerate the behavioural comparison from the trajectories:
+
+```bash
+.venv/bin/python -m swe_harness.failure_modes results/baseline results/harness
+```
 
 ## Tests
 
@@ -76,10 +114,15 @@ from the lift.
 .venv/bin/python -m pytest tests/ -q
 ```
 
-50 tests, no Docker, model or network, running in well under a second. Every test drives the agent
+63 tests, no Docker, model or network, running in well under a second. Every test drives the agent
 through its public `run()` and asserts on observable outcomes. The fixtures replay the *real*
 captured failure traces, so each test is tied to an observed defect rather than an imagined one.
-The syntax probe and the replace tool were additionally verified inside a real container.
+
+The container-dependent parts — the syntax probe and the replace tool — were additionally verified
+**inside the agent's own environment** (`BASH_ENV=/root/.bashrc`, so the testbed's conda Python is
+active). That qualifier is load-bearing: an earlier check ran in the container's *default* shell,
+where python3 is 3.11 rather than the testbed's 3.6, and it passed while the real thing was broken
+on every call. Verifying next to the real environment is not verifying it.
 
 ## Documents
 
