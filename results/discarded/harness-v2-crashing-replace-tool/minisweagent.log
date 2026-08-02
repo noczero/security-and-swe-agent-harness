@@ -28,3 +28,6 @@
 2026-08-03 05:47:10,577 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
 2026-08-03 05:47:11,882 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-e7ffb8af -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
 2026-08-03 05:47:12,137 - minisweagent.environment - INFO - Started container minisweagent-e7ffb8af with ID c9a754292965f086c60ca66d95783e647741e2c2aace0217a9b2fea9f714bb71
+2026-08-03 06:50:33,058 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-11848/django__django-11848.traj.json'
+2026-08-03 06:50:33,089 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-f5e81d76 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11880:latest sleep 2h
+2026-08-03 06:50:33,632 - minisweagent.environment - INFO - Started container minisweagent-f5e81d76 with ID 7c163fea7ce2dae4dff69c44e83417aa19ab437be9f347cab9e65b8b827f1be6

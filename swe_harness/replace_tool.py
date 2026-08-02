@@ -72,6 +72,7 @@ def parse_payload(payload):
 
 
 def main():  # pragma: no cover - exercised inside the container
+    import io
     import sys
 
     if len(sys.argv) < 2:
@@ -80,7 +81,10 @@ def main():  # pragma: no cover - exercised inside the container
     path = sys.argv[1]
     try:
         old, new = parse_payload(sys.stdin.read())
-        with open(path) as handle:
+        # Explicit UTF-8 both ways: Python 3.6 in a testbed with no UTF-8 locale
+        # defaults open() to ASCII, and most real source files contain a
+        # non-ASCII byte somewhere, so the default crashes on ordinary files.
+        with io.open(path, encoding="utf-8") as handle:
             original = handle.read()
         updated = apply_replacement(original, old, new)
     except ReplacementError as exc:
@@ -89,7 +93,7 @@ def main():  # pragma: no cover - exercised inside the container
     except OSError as exc:
         print(f"REPLACE FAILED: {exc}")
         return 1
-    with open(path, "w") as handle:
+    with io.open(path, "w", encoding="utf-8") as handle:
         handle.write(updated)
     print(f"Replaced 1 occurrence in {path}")
     return 0
