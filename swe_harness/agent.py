@@ -12,7 +12,14 @@ definition (budget = LLM calls) rather than a special case bolted on.
 
 from __future__ import annotations
 
+import re
+
 from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
+
+# How many consecutive identical commands before the harness intervenes. The
+# captured baseline issued one identical command 24 times; 3 catches a loop early
+# while leaving room for a legitimate retry after an edit.
+LOOP_THRESHOLD = 3
 
 # Present in the probe command so tests can recognise it, and so the probe is
 # greppable in a trajectory when auditing what the harness did.
@@ -45,6 +52,52 @@ class HarnessAgent(ProgressTrackingAgent):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._syntax_broken = False
+        self._last_command: str | None = None
+        self._repeat_count = 0
+
+    # --- loop detection ----------------------------------------------------
+
+    @staticmethod
+    def _normalise(command: str) -> str:
+        """Collapse whitespace so cosmetically different repeats still match."""
+        return re.sub(r"\s+", " ", command).strip()
+
+    def _check_for_loop(self, actions: list[dict]) -> None:
+        commands = [self._normalise(a.get("command", "")) for a in actions if a.get("command")]
+        if not commands:
+            return
+        command = commands[-1]
+
+        if command == self._last_command:
+            self._repeat_count += 1
+        else:
+            self._last_command, self._repeat_count = command, 1
+            return
+
+        if self._repeat_count < LOOP_THRESHOLD:
+            return
+
+        # Reset so the agent gets a fresh allowance rather than an interruption
+        # on every subsequent step.
+        self._repeat_count = 0
+        excerpt = command if len(command) <= 200 else command[:200] + " ..."
+        self.add_messages(
+            self.model.format_message(
+                role="user",
+                content=(
+                    "<harness_intervention>\n"
+                    f"You have now run this same command {LOOP_THRESHOLD} times and it has not "
+                    "moved you forward:\n\n"
+                    f"    {excerpt}\n\n"
+                    "Do not run it again. The repetition means your current theory is wrong, "
+                    "not that the command needs another attempt. Change approach: re-read the "
+                    "error text, inspect the file you last changed, or try a different part of "
+                    "the problem.\n"
+                    "</harness_intervention>"
+                ),
+                extra={"harness_intervention": "loop_detected"},
+            )
+        )
 
     # --- syntax validation -------------------------------------------------
 
@@ -90,6 +143,8 @@ class HarnessAgent(ProgressTrackingAgent):
 
     def execute_actions(self, message: dict) -> list[dict]:
         observations = super().execute_actions(message)
-        if message.get("extra", {}).get("actions"):
+        actions = message.get("extra", {}).get("actions") or []
+        if actions:
             self._validate_syntax()
+            self._check_for_loop(actions)
         return observations
