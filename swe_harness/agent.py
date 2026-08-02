@@ -71,6 +71,7 @@ class HarnessAgent(ProgressTrackingAgent):
         self._last_command: str | None = None
         self._repeat_count = 0
         self._replace_tool_installed = False
+        self._warned_no_changes = False
 
     def _intervene(self, tag: str, body: str) -> None:
         """Say something to the agent, tagged so the trajectory records why.
@@ -205,6 +206,9 @@ class HarnessAgent(ProgressTrackingAgent):
         diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
 
         if not diff:
+            if self._warned_no_changes:
+                return  # The gate re-arms each step; say it once, not every step.
+            self._warned_no_changes = True
             self._intervene(
                 "no_changes_to_submit",
                 (

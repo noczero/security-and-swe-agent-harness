@@ -91,3 +91,17 @@ class TestSubmissionGate:
         # budget is spent — and never spends more than it.
         assert agent.n_calls <= 4
         assert len(model.queries) == agent.n_calls
+
+    def test_no_changes_warning_is_not_repeated_every_step(self, build_agent):
+        """The gate re-arms each step; the agent should hear this once."""
+        agent, _, _ = build_agent(
+            [assistant("echo did nothing")],
+            responses=_submits(diff=""),
+            step_limit=6,
+        )
+        run(agent)
+
+        warnings = [
+            m for m in agent.messages if m.get("extra", {}).get("harness_intervention") == "no_changes_to_submit"
+        ]
+        assert len(warnings) == 1
