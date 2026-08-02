@@ -3,3 +3,9 @@
 [01:10:56] scoring baseline
 [01:11:43] baseline scored (exit 0)
 [01:11:43] starting harness run
+[04:29:12] harness run finished (exit 0)
+[04:29:12] scoring harness
+[04:32:16] harness scored (exit 0)
+[04:32:16] building lift table + contamination report
+[04:32:16] finalize finished (exit 1)
+[04:32:16] ALL RUNS COMPLETE

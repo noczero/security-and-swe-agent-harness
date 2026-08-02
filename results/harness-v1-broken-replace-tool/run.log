@@ -1,0 +1,90 @@
+==> instances: django__django-11880|sphinx-doc__sphinx-9698|django__django-11790|django__django-11848|django__django-12262|sphinx-doc__sphinx-8035|django__django-12708|sphinx-doc__sphinx-7757
+==> step_limit=40 model=ollama_chat/swebench-qwen35-9b out=results/harness
+This is mini-swe-agent version 2.4.6.
+Check the v2 migration guide at https://klieret.short.gy/mini-v2-migration
+Loading global config from '/Users/satrya/Library/Application 
+Support/mini-swe-agent/.env'
+minisweagent: INFO: Results will be saved to results/harness                    
+Logging to 'results/harness/minisweagent.log'
+minisweagent: INFO: Loading dataset princeton-nlp/SWE-Bench_Verified, split     
+test...                                                                         
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+minisweagent: INFO: Instance filter: 500 -> 8 instances                         
+minisweagent: INFO: Running on 8 instances...                                   
+minisweagent: INFO: Building agent config from specs: ['swebench.yaml',         
+'agent.step_limit=40', 'model.model_kwargs.temperature=0']                      
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-ffa41798 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-11790:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-ffa41798 with ID 
+d399908a1b0594603357724ba0df93a59513d71e8071c74563b756fd2a662e07                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/django__django-11790/django__django-11790.traj.json'           
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-8dcee173 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-8dcee173 with ID 
+b5e74963292374b262d98c85c699f30e2805612bf33ed263213f3a75f9463624                
+Retrying <unknown> in 4 seconds as it raised APIConnectionError: litellm.APIConnectionError: Ollama_chatException - litellm.Timeout: Connection timed out after 600.0 seconds..
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm._turn_on_debug()'.
+
+
+[1;31mProvider List: https://docs.litellm.ai/docs/providers[0m
+
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/django__django-11848/django__django-11848.traj.json'           
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-b4430d6d -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-11880:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-b4430d6d with ID 
+daeb830510df16a1483875a1fd0c9ee54d96e0bd1931168e59ac15be2cab1428                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/django__django-11880/django__django-11880.traj.json'           
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-43e125a3 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-12262:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-43e125a3 with ID 
+b77f6fcc374b9192c400303ef102b95520506c103f5228c6626677b94531c977                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/django__django-12262/django__django-12262.traj.json'           
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-40c4d9d3 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.django_1776_django-12708:latest sleep 2h    
+minisweagent.environment: INFO: Started container minisweagent-40c4d9d3 with ID 
+af3da3f37369f48bde30b0693ccad184ace9c14cf840cb3910ef9fdbaa29ed8b                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/django__django-12708/django__django-12708.traj.json'           
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-26c36ce2 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-7757:latest sleep 2h 
+minisweagent.environment: INFO: Started container minisweagent-26c36ce2 with ID 
+cf188c8dc26e023ef06e0729a5352bd6a1015afa87fa72c26fe819ebbe3e428f                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/sphinx-doc__sphinx-7757/sphinx-doc__sphinx-7757.traj.json'     
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-e639bac8 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8035:latest sleep 2h 
+minisweagent.environment: INFO: Started container minisweagent-e639bac8 with ID 
+f4df010807814c22c5a335bb67cbae6b8d854ccae5ff6a0a016c04c495175201                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/sphinx-doc__sphinx-8035/sphinx-doc__sphinx-8035.traj.json'     
+minisweagent.environment: DEBUG: Starting container with command: docker run -d 
+--name minisweagent-708db719 -w /testbed --rm                                   
+docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9698:latest sleep 2h 
+minisweagent.environment: INFO: Started container minisweagent-708db719 with ID 
+e5674d3bbbfd7c536cf71ce908210061494fc8ca1d082547bb136a18e838c456                
+minisweagent: INFO: Saved trajectory to                                         
+'results/harness/sphinx-doc__sphinx-9698/sphinx-doc__sphinx-9698.traj.json'     
+  Overall Progress ($0.00) ━━━━━━━━━━━━━━━━━━━━━━━ 8/8 100% 3:17:21 eta: 0:00:00
+┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Exit Status         ┃ Count ┃ Most recent instances                          ┃
+┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ Submitted           │     5 │ sphinx-doc__sphinx-9698,                       │
+│                     │       │ sphinx-doc__sphinx-8035, sp...                 │
+│ LimitsExceeded      │     2 │ django__django-12708, django__django-12262     │
+│ RepeatedFormatError │     1 │ django__django-11848                           │
+└─────────────────────┴───────┴────────────────────────────────────────────────┘
+Predictions: results/harness/preds.json
+Score them:  scripts/evaluate.sh results/harness

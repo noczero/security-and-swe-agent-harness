@@ -37,5 +37,12 @@ ollama stop swebench-qwen35-9b 2>/dev/null || true
   --run_id "$RUN_ID" \
   --report_dir "$REPORT_DIR"
 
+# The harness writes its summary to the working directory regardless of
+# --report_dir, so move it next to the run it describes. Keeping it there is what
+# lets the lift report refuse to compare a run against itself.
+for report in *."$RUN_ID".json; do
+  [ -f "$report" ] && mv "$report" "$REPORT_DIR/report.json"
+done
+
 echo
-echo "Report written under $REPORT_DIR"
+echo "Report written to $REPORT_DIR/report.json"
