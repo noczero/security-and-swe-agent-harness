@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import base64
 import inspect
-import re
 
 from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
 
 from swe_harness import replace_tool
+from swe_harness.util import collapse_whitespace
 
 REPLACE_TOOL_PATH = "/usr/local/bin/hreplace"
 
@@ -37,13 +37,17 @@ SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 # greppable in a trajectory when auditing what the harness did.
 SYNTAX_PROBE_MARKER = "__mswea_harness_syntax_probe__"
 
-# Asks git which files the agent actually changed, then parses those. Keying off
+# Asks git which files the agent actually touched, then parses those. Keying off
 # observed file state rather than the command text means breakage is caught no
 # matter how the edit was made — sed, heredoc, redirect or editor.
+# `git status --porcelain` rather than `git diff --name-only`: the latter lists
+# only tracked modifications, so a newly created file that does not parse would
+# go unnoticed.
 SYNTAX_PROBE_COMMAND = """python3 -c '
 import ast, subprocess  # __MARKER__
 try:
-    changed = subprocess.run(["git", "diff", "--name-only"], capture_output=True, text=True, timeout=20).stdout.split()
+    out = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, timeout=20).stdout
+    changed = [line[3:].strip() for line in out.splitlines() if len(line) > 3]
 except Exception:
     changed = []
 for path in changed:
@@ -68,15 +72,20 @@ class HarnessAgent(ProgressTrackingAgent):
         self._repeat_count = 0
         self._replace_tool_installed = False
 
+    def _intervene(self, tag: str, body: str) -> None:
+        """Say something to the agent, tagged so the trajectory records why.
+
+        Every harness intervention goes through here, so all of them are
+        auditable by filtering the trajectory on `harness_intervention`.
+        """
+        self.add_messages(
+            self.model.format_message(role="user", content=body, extra={"harness_intervention": tag})
+        )
+
     # --- loop detection ----------------------------------------------------
 
-    @staticmethod
-    def _normalise(command: str) -> str:
-        """Collapse whitespace so cosmetically different repeats still match."""
-        return re.sub(r"\s+", " ", command).strip()
-
     def _check_for_loop(self, actions: list[dict]) -> None:
-        commands = [self._normalise(a.get("command", "")) for a in actions if a.get("command")]
+        commands = [collapse_whitespace(a.get("command", "")) for a in actions if a.get("command")]
         if not commands:
             return
         command = commands[-1]
@@ -94,10 +103,9 @@ class HarnessAgent(ProgressTrackingAgent):
         # on every subsequent step.
         self._repeat_count = 0
         excerpt = command if len(command) <= 200 else command[:200] + " ..."
-        self.add_messages(
-            self.model.format_message(
-                role="user",
-                content=(
+        self._intervene(
+            "loop_detected",
+            (
                     "<harness_intervention>\n"
                     f"You have now run this same command {LOOP_THRESHOLD} times and it has not "
                     "moved you forward:\n\n"
@@ -107,9 +115,7 @@ class HarnessAgent(ProgressTrackingAgent):
                     "error text, inspect the file you last changed, or try a different part of "
                     "the problem.\n"
                     "</harness_intervention>"
-                ),
-                extra={"harness_intervention": "loop_detected"},
-            )
+            ),
         )
 
     # --- syntax validation -------------------------------------------------
@@ -127,31 +133,22 @@ class HarnessAgent(ProgressTrackingAgent):
         problems = self._probe_syntax()
         if problems:
             self._syntax_broken = True
-            self.add_messages(
-                self.model.format_message(
-                    role="user",
-                    content=(
+            self._intervene(
+                "syntax_broken",
+                (
                         "<harness_validation>\n"
                         "Your last edit left a file that no longer parses. Until this is "
                         "fixed every test will fail for reasons unrelated to the task, so "
                         "repair the syntax before running anything else.\n\n"
                         f"{problems}\n"
                         "</harness_validation>"
-                    ),
-                    extra={"harness_intervention": "syntax_broken"},
-                )
+                ),
             )
         elif self._syntax_broken:
             self._syntax_broken = False
-            self.add_messages(
-                self.model.format_message(
-                    role="user",
-                    content=(
-                        "<harness_validation>\nThe file parses again. Continue with the task.\n"
-                        "</harness_validation>"
-                    ),
-                    extra={"harness_intervention": "syntax_recovered"},
-                )
+            self._intervene(
+                "syntax_recovered",
+                "<harness_validation>\nThe file parses again. Continue with the task.\n</harness_validation>",
             )
 
     # --- structured replace tool -------------------------------------------
@@ -173,26 +170,23 @@ class HarnessAgent(ProgressTrackingAgent):
         except Exception:
             return  # Without it the agent simply falls back to sed.
 
-        self.add_messages(
-            self.model.format_message(
-                role="user",
-                content=(
+        self._intervene(
+            "replace_tool_installed",
+            (
                     "<harness_tool>\n"
                     f"A safe edit command is available at `{REPLACE_TOOL_PATH}`. Prefer it over "
                     "`sed` for source edits: `sed` escapes are easy to get wrong and a botched "
                     "one silently corrupts indentation. This replaces text literally and fails "
                     "loudly unless it matches exactly once.\n\n"
-                    "    hreplace path/to/file.py <<'HEOF'\n"
-                    "    <<<OLD\n"
+                    "hreplace path/to/file.py <<'HEOF'\n"
+                    "<<<OLD\n"
                     "        the exact lines to replace, with their real indentation\n"
-                    "    <<<NEW\n"
+                    "<<<NEW\n"
                     "        the replacement lines, with their real indentation\n"
-                    "    <<<END\n"
-                    "    HEOF\n"
+                    "<<<END\n"
+                    "HEOF\n"
                     "</harness_tool>"
-                ),
-                extra={"harness_intervention": "replace_tool_installed"},
-            )
+            ),
         )
 
     # --- verifier-gated submission -----------------------------------------
@@ -211,35 +205,29 @@ class HarnessAgent(ProgressTrackingAgent):
         diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
 
         if not diff:
-            self.add_messages(
-                self.model.format_message(
-                    role="user",
-                    content=(
+            self._intervene(
+                "no_changes_to_submit",
+                (
                         "<harness_intervention>\n"
                         "You are nearly out of budget and `git diff` shows **no changes** to "
                         "tracked files, so there is nothing to submit and this task will score "
                         "zero. Stop investigating and edit the source file you believe is at "
                         "fault now.\n"
                         "</harness_intervention>"
-                    ),
-                    extra={"harness_intervention": "no_changes_to_submit"},
-                )
+                ),
             )
             return
 
         if problems := self._probe_syntax():
-            self.add_messages(
-                self.model.format_message(
-                    role="user",
-                    content=(
+            self._intervene(
+                "unparseable_patch",
+                (
                         "<harness_intervention>\n"
                         "You have changes, but the harness will not submit them because the "
                         "result does not parse. Fix this now or the work is lost:\n\n"
                         f"{problems}\n"
                         "</harness_intervention>"
-                    ),
-                    extra={"harness_intervention": "unparseable_patch"},
-                )
+                ),
             )
             return
 

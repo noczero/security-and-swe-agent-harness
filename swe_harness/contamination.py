@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import difflib
 import json
-import re
 from pathlib import Path
 from typing import Callable, Iterable
+
+from swe_harness.util import collapse_whitespace
 
 # A line has to carry some substance before its presence means anything; `)` or
 # `else:` appearing in both texts is noise, not evidence.
@@ -38,26 +39,33 @@ def added_lines(patch: str) -> list[str]:
     return lines
 
 
-def _normalise(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def leaked_fraction(response: str, gold_patch: str) -> float:
     """Fraction of the gold patch's added lines appearing verbatim in `response`."""
     gold = added_lines(gold_patch)
     if not gold:
         return 0.0
-    haystack = _normalise(response)
-    hits = sum(1 for line in gold if _normalise(line) in haystack)
+    haystack = collapse_whitespace(response)
+    hits = sum(1 for line in gold if collapse_whitespace(line) in haystack)
     return hits / len(gold)
 
 
+def _comparable(text: str) -> str:
+    """The part of `text` worth comparing.
+
+    For a diff that means its added lines. A probe response is prose with code
+    in it and has no `+` lines at all, so falling back to the whole text is what
+    makes the probe's similarity score meaningful rather than always zero.
+    """
+    lines = added_lines(text)
+    return "\n".join(lines) if lines else text
+
+
 def similarity(patch: str, gold_patch: str) -> float:
-    """How closely a produced patch resembles the gold patch, 0..1."""
+    """How closely a produced patch or answer resembles the gold patch, 0..1."""
     if not patch.strip() or not gold_patch.strip():
         return 0.0
     return difflib.SequenceMatcher(
-        None, _normalise("\n".join(added_lines(patch))), _normalise("\n".join(added_lines(gold_patch)))
+        None, collapse_whitespace(_comparable(patch)), collapse_whitespace(_comparable(gold_patch))
     ).ratio()
 
 
@@ -108,7 +116,7 @@ def audit_predictions(predictions: dict, instances: dict, label: str) -> list[di
                 "instance_id": instance_id,
                 "similarity_to_gold": round(sim, 3),
                 "empty_patch": not patch.strip(),
-                "verdict": "suspicious" if sim >= 0.9 else "clean",
+                "verdict": classify(leak=0.0, sim=sim),
             }
         )
     return rows

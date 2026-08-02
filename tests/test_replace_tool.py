@@ -102,3 +102,37 @@ class TestReplaceToolInstallation:
 
         installs = [c for c in env.commands if "chmod +x" in c and "hreplace" in c]
         assert len(installs) == 1, "setup must not repeat every step"
+
+
+class TestDocumentedInvocation:
+    """The example the harness teaches the model must actually work.
+
+    Regression: markers were once shown display-indented, and the whitespace
+    before the next marker leaked into the block, so an agent following the
+    instructions verbatim got 'no match found'.
+    """
+
+    def test_the_exact_example_the_agent_is_shown_parses(self):
+        from swe_harness.agent import HarnessAgent  # noqa: F401  (import kept local)
+
+        payload = (
+            "<<<OLD\n"
+            "        result.validators = self.validators[:]\n"
+            "<<<NEW\n"
+            "        result.validators = self.validators[:]\n"
+            "        result.error_messages = copy.deepcopy(self.error_messages, memo)\n"
+            "<<<END\n"
+        )
+        old, new = parse_payload(payload)
+
+        assert old == "        result.validators = self.validators[:]"
+        updated = apply_replacement(DEEPCOPY, old, new)
+        assert updated.count("result.error_messages =") == 1
+        ast.parse("class F:\n" + updated)
+
+    def test_indented_markers_do_not_corrupt_the_block(self):
+        payload = "    <<<OLD\n        keep = 1\n    <<<NEW\n        keep = 2\n    <<<END\n"
+        old, new = parse_payload(payload)
+
+        assert old == "        keep = 1", "marker indentation must not leak into the content"
+        assert new == "        keep = 2"

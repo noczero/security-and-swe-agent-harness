@@ -55,10 +55,20 @@ hardcodes a single `bash` tool and rejects any other, so adding one would mean m
 layer — the layer that must stay identical between runs. The agent still sees exactly one tool;
 only the commands available to it differ.
 
-**Validation is deliberately blind to the benchmark's tests.** The submission gate checks that a
-patch exists and that what the agent produced still parses. It does **not** run `FAIL_TO_PASS`:
-consulting the graded tests would leak the evaluation into the agent. This is a real limitation of
-how strong "verified submission" is here, and it is stated rather than glossed.
+**The submission gate does not run tests — a scope reduction, not a design choice.** The gate
+checks that a patch exists and that what the agent produced still parses; it does not execute any
+test suite before submitting. The plan called for running the repository's own tests, and the brief
+asks for "validation prior to submission (running the tests directly rather than relying on the
+model's assertion)". Only part of that is delivered.
+
+Two things are worth separating here, because it would be easy to blur them into an excuse.
+Consulting the benchmark's `FAIL_TO_PASS` tests genuinely *would* be leakage and is correctly
+excluded. But running the *repository's own* test suite is not leakage, and it was cut for time:
+each repository needs its own invocation (`runtests.py` for django, pytest for sphinx), and a test
+suite under x86 emulation costs minutes per call against a budget already spent on inference.
+
+The consequence is honest: "verified submission" here means *verified non-empty and syntactically
+valid*, not *verified passing*. Closing that gap is the first item under Next steps.
 
 ## What did not work, and corrections
 
@@ -90,15 +100,16 @@ VM, which would have destroyed unrelated user data volumes, so it was declined.
   baseline scores zero, the lift may be small or zero, and that is reported as-is.
 - **Eight instances is a small sample.** One instance moving is a 12.5-point swing; the per-instance
   table matters more than the headline.
-- **Verification is syntactic, not behavioural** (see above).
+- **Verification is syntactic, not behavioural**: a patch that parses but breaks behaviour is
+  submitted just the same (see the scope reduction above).
 - **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
   caught.
 - **k=1 measures no run-to-run variance** by design.
 
 ## Next steps
 
-1. Behavioural verification: have the harness run the agent's *own* reproduction script before
-   submitting — still blind to `FAIL_TO_PASS`, but stronger than a parse check.
+1. **Run the repository's own tests in the submission gate** — the scope reduction above. Per-repo
+   invocation plus the agent's own reproduction script, still blind to `FAIL_TO_PASS`.
 2. Cycle detection over a window rather than exact consecutive repeats.
 3. A stronger model on the same harness, to separate scaffolding lift from capability ceiling.
 4. Widen to the full 50-instance Verified Mini pool for a sample that supports a real claim.
@@ -109,6 +120,12 @@ Roughly one working day of concentrated effort, most of it spent on de-risking r
 pinning the toolchain, proving the pipeline end to end, and capturing the baseline failure that
 determined the design. The harness itself is a few hundred lines.
 
-**Scope reductions:** Track 1 and Track 2 were not attempted — the brief prefers one track executed
-well, and the local-model route consumed the wall-clock budget that a second track would have
-needed. Nothing in Track 3's planned scope was cut; all four harness components were built.
+**Scope reductions:**
+
+1. **Track 1 and Track 2 were not attempted.** The brief prefers one track executed well, and the
+   local-model route consumed the wall-clock budget a second track would have needed.
+2. **The submission gate does not run the repository's tests** (see above). All four harness
+   components were built, but this component is weaker than specified.
+
+Both are stated here rather than left for a reader to discover, because a code review caught the
+second one after the design doc had already claimed nothing was cut — which was wrong when written.

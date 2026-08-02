@@ -37,6 +37,21 @@ def apply_replacement(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+def _trim_block(block: str) -> str:
+    """Drop the blank lines a marker leaves around a block, keeping real indentation.
+
+    A marker may itself be indented, which leaves whitespace on the line before
+    it — that remnant belongs to the marker, not to the content, and silently
+    appending it to the text to match would make an otherwise-correct edit fail.
+    """
+    lines = block.split("\n")
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
+
+
 def parse_payload(payload: str) -> tuple[str, str]:
     """Pull the old and new blocks out of the marker-delimited stdin payload."""
     if OLD_MARKER not in payload or NEW_MARKER not in payload or END_MARKER not in payload:
@@ -44,8 +59,7 @@ def parse_payload(payload: str) -> tuple[str, str]:
     _, rest = payload.split(OLD_MARKER, 1)
     old, rest = rest.split(NEW_MARKER, 1)
     new, _ = rest.split(END_MARKER, 1)
-    # Markers sit on their own lines; drop the newline each one leaves behind.
-    return old.lstrip("\n").rstrip("\n"), new.lstrip("\n").rstrip("\n")
+    return _trim_block(old), _trim_block(new)
 
 
 def main() -> int:  # pragma: no cover - exercised inside the container

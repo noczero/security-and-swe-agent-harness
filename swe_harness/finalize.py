@@ -23,9 +23,14 @@ def pinned_instance_ids() -> list[str]:
 
 
 def find_report(run_dir: Path) -> Path | None:
-    """The scorer writes `<predictions>.<run_id>.json`; find it wherever it landed."""
-    candidates = sorted(run_dir.glob("*.json")) + sorted(REPO.glob("*.json"))
-    for path in candidates:
+    """The scorer writes `<predictions>.<run_id>.json`; find it inside the run's own directory.
+
+    Deliberately does NOT fall back to searching the repo root: if one run were
+    unscored, both lookups could resolve to the same stray report and the tool
+    would compare a run against itself and announce a lift of exactly zero. A
+    missing report must surface as missing.
+    """
+    for path in sorted(run_dir.glob("**/*.json")):
         try:
             data = json.loads(path.read_text())
         except (json.JSONDecodeError, OSError):
@@ -80,6 +85,9 @@ def main() -> int:
     if not baseline_report or not harness_report:
         missing = "baseline" if not baseline_report else "harness"
         print(f"No evaluation report found for the {missing} run — score it first with scripts/evaluate.sh")
+        return 1
+    if baseline_report.resolve() == harness_report.resolve():
+        print(f"Both runs resolved to the same report ({baseline_report}); refusing to compare a run against itself.")
         return 1
 
     comparison = build_comparison(

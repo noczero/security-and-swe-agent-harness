@@ -12,19 +12,6 @@ from tests.test_agent import BROKEN_SED, run
 BREAKAGE = "django/forms/fields.py:203: unindent does not match any outer indentation level"
 
 
-def _broken_then_clean(*, broken_first: bool):
-    """Environment where the syntax probe reports breakage, then cleanliness."""
-    seen = {"n": 0}
-
-    def probe_result():
-        seen["n"] += 1
-        if broken_first and seen["n"] == 1:
-            return output(BREAKAGE)
-        return output("")
-
-    return probe_result
-
-
 class TestSyntaxValidation:
     def test_tells_the_agent_when_its_edit_broke_the_file(self, build_agent):
         agent, _, env = build_agent(
@@ -73,23 +60,13 @@ class TestSyntaxValidation:
         assert agent.n_calls == 2
 
     def test_reports_recovery_once_the_file_parses_again(self, build_agent):
-        probe = _broken_then_clean(broken_first=True)
-        agent, _, env = build_agent(
-            [assistant(BROKEN_SED), assistant("sed -i 's/x/y/' fields.py"), assistant("echo done")],
+        """Recovery is a useful signal, not silence."""
+        agent, _, _ = build_agent(
+            [assistant(BROKEN_SED), assistant("hreplace fields.py"), assistant("echo done")],
+            responses=[(SYNTAX_PROBE_MARKER, [output(BREAKAGE), output("")])],
             step_limit=3,
         )
-        env.responses = [(SYNTAX_PROBE_MARKER, output(BREAKAGE))]
-
-        # First probe breaks, later probes are clean.
-        original = env.execute
-
-        def execute(action, cwd="", **kw):
-            if SYNTAX_PROBE_MARKER in action.get("command", ""):
-                return probe()
-            return original(action, cwd, **kw)
-
-        env.execute = execute
         run(agent)
 
         injected = " ".join(str(m.get("content", "")) for m in agent.messages).lower()
-        assert "parses again" in injected, "recovery is a useful signal, not silence"
+        assert "parses again" in injected

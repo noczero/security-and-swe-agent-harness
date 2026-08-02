@@ -97,10 +97,18 @@ class ScriptedEnvironment:
         command = action.get("command", "")
         self.commands.append(command)
         result = dict(self.default)
-        for needle, response in self.responses:
-            if needle in command:
+        for index, (needle, response) in enumerate(self.responses):
+            if needle not in command:
+                continue
+            if isinstance(response, list):
+                # A sequence: consume one per match, the last one sticking. Lets a
+                # test say "broken, then clean" without reaching past this double.
+                result = dict(response[0])
+                if len(response) > 1:
+                    self.responses[index] = (needle, response[1:])
+            else:
                 result = dict(response)
-                break
+            break
         self._check_finished(result)
         return result
 

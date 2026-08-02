@@ -80,3 +80,16 @@ class TestSummarise:
         assert result["flagged"] == 1
         assert result["flagged_ids"] == ["b"]
         assert "remaining 2" in result["conclusion"]
+
+
+class TestProbeSimilarity:
+    """Regression: a prose probe answer has no '+' lines, so comparing only
+    added_lines() scored every probe 0.0 and made half of classify() dead."""
+
+    def test_prose_answer_reproducing_the_fix_scores_high(self):
+        response = "You should add:\n    result.error_messages = copy.deepcopy(self.error_messages, memo)\n"
+        assert similarity(response, GOLD) > 0.5
+
+    def test_unrelated_prose_still_scores_low(self):
+        response = "I cannot determine the fix without reading the repository source."
+        assert similarity(response, GOLD) < 0.5

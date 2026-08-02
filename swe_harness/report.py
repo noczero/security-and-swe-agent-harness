@@ -77,5 +77,8 @@ def render_markdown(comparison: dict) -> str:
         lines.append(f"Regressions (resolved by the reference agent, lost by the harness): {comparison['regressed']}")
     if comparison["not_run"]:
         lines.append("")
-        lines.append(f"Not run in one or both runs, and excluded from neither total: {comparison['not_run']}")
+        lines.append(
+            "Could not be run in one or both runs. They stay in the denominator and count as "
+            f"unresolved — stated rather than dropped from the totals: {comparison['not_run']}"
+        )
     return "\n".join(lines)
