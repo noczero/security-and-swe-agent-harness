@@ -57,6 +57,31 @@ the dominant failure.
 
 This reordering came from measuring rather than from the one trajectory the design started with.
 
+### What the harness changed about the agent's behaviour
+
+Outcomes alone do not show whether the mechanisms worked, so the same analysis was run over the
+harness run. Comparing behaviour is more revealing than comparing scores:
+
+| | reference agent | harness |
+| --- | ---: | ---: |
+| Submitted a patch | **1/8** | **5/8** |
+| Redundant commands | 69/280 (**25%**) | 30/296 (**10%**) |
+| Instances resolved | 1/8 | 2/8 |
+
+The mechanisms plainly do what they were built to do: submissions rose from 1 to 5, and wasted
+commands more than halved.
+
+**But five submissions produced only two resolutions.** Three patches were submitted that did not
+fix the problem. This is not a surprise — it is the documented limitation arriving exactly where
+predicted. The gate verifies that a patch exists and parses; it cannot verify that the patch is
+*correct*, because it deliberately never runs the graded tests. A submitted-but-wrong patch scores
+the same as no patch at all.
+
+That is the single most useful thing this run says about where the next effort belongs: the
+bottleneck has moved. It is no longer "the agent never submits" — that is fixed — it is "the agent
+cannot tell a working fix from a plausible one." Behavioural verification is worth more than any
+further recovery machinery.
+
 ## Decisions and trade-offs
 
 **Budget parity is defined as LLM calls.** Both runs get 40 model calls per instance. Deterministic
