@@ -22,9 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pii.corpora import quarantine
-from pii.synth import Pools, Synthesiser
-
-TRAIN_SCAFFOLDS, HELDOUT_SCAFFOLDS = 0, 1
+from pii.synth import GEN_SCAFFOLDS, TEST_SCAFFOLDS, TRAIN_SCAFFOLDS, Pools, Synthesiser
 
 
 @dataclass
@@ -48,18 +46,25 @@ def build(
     n_switched: int = 400,
     seed: int = 0,
     corpus_rows: list | None = None,
+    train_scaffolds=TRAIN_SCAFFOLDS,
+    n_test: int = 800,
 ) -> dict[str, Split]:
-    """Build train and the four evaluation splits.
+    """Build train and the evaluation splits.
 
-    Train and DEV share pools and scaffolds; GEN shares neither. That single
-    difference is what the whole protocol rests on.
+    Train and DEV share pools and scaffolds; GEN and TEST share neither with
+    training, nor with each other. That structure is what the protocol rests on.
+
+    `train_scaffolds` selects which sentence frames training may use, so a
+    narrower configuration can be run as a control against identical held-out
+    frames.
     """
-    train_pools, heldout_pools = Pools.split(seed=seed)
+    train_pools, gen_pools, test_pools = Pools.split(seed=seed)
 
-    train_synth = Synthesiser(train_pools, seed=seed, scaffold_half=TRAIN_SCAFFOLDS)
-    dev_synth = Synthesiser(train_pools, seed=seed + 1, scaffold_half=TRAIN_SCAFFOLDS)
-    gen_synth = Synthesiser(heldout_pools, seed=seed + 2, scaffold_half=HELDOUT_SCAFFOLDS)
-    switched_synth = Synthesiser(heldout_pools, seed=seed + 3, scaffold_half=HELDOUT_SCAFFOLDS)
+    train_synth = Synthesiser(train_pools, seed=seed, scaffold_indices=train_scaffolds)
+    dev_synth = Synthesiser(train_pools, seed=seed + 1, scaffold_indices=train_scaffolds)
+    gen_synth = Synthesiser(gen_pools, seed=seed + 2, scaffold_indices=GEN_SCAFFOLDS)
+    switched_synth = Synthesiser(gen_pools, seed=seed + 3, scaffold_indices=GEN_SCAFFOLDS)
+    test_synth = Synthesiser(test_pools, seed=seed + 4, scaffold_indices=TEST_SCAFFOLDS)
 
     splits = {
         "train": Split("train", train_synth.generate(n_train)),
@@ -72,12 +77,19 @@ def build(
         "gen": Split(
             "gen",
             gen_synth.generate(n_gen),
-            note="Held-out entity pools and held-out scaffolds; nothing here was seen in training.",
+            note="Held-out entity pools and held-out scaffolds. Used to choose between "
+                 "configurations, so it is a development set — not an untouched one.",
         ),
         "switched": Split(
             "switched",
             [e for e in (switched_synth.code_switched() for _ in range(n_switched))],
             note="Built by us; no public EN-KO code-switched NER benchmark exists.",
+        ),
+        "test": Split(
+            "test",
+            test_synth.generate(n_test),
+            note="A third pool partition and a third scaffold group, disjoint from both training "
+                 "and GEN. Scored once, at the end; nothing was tuned against it.",
         ),
     }
 

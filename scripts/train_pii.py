@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pii import model as pii_model
 from pii.corpora import CORPORA, DROPPED, REJECTED, write_manifest
 from pii.datasets import build, leakage_report, support, training_examples
+from pii.synth import TRAIN_SCAFFOLDS
 from pii.scoring import Example, Report, as_dict, render, render_comparison, score
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +37,8 @@ DEFAULT_OUT = ROOT / "results" / "pii"
 DEFAULT_WEIGHTS = ROOT / "models" / "pii-xlmr"
 
 # Reported in the order that makes the gap unmissable: the optimistic set first,
-# then the ones that were actually held out.
+# then the ones that were actually held out. TEST is appended only when it is
+# explicitly asked for.
 EVAL_ORDER = ("dev", "gen", "switched", "real")
 
 
@@ -106,7 +108,22 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
     parser.add_argument("--skip-determinism", action="store_true")
+    parser.add_argument(
+        "--train-scaffolds",
+        default=",".join(str(i) for i in TRAIN_SCAFFOLDS),
+        help="comma-separated scaffold indices training may use; '0,1' reproduces the shipped model",
+    )
+    parser.add_argument(
+        "--score-test",
+        action="store_true",
+        help="also score the untouched TEST set. Nothing should be tuned against it, so this is "
+             "opt-in: it is meant to be run once, on the configuration already chosen.",
+    )
+    parser.add_argument("--label", default="", help="name for this run, recorded in metrics.json")
     args = parser.parse_args()
+
+    train_scaffolds = tuple(int(i) for i in args.train_scaffolds.split(",") if i.strip() != "")
+    eval_order = EVAL_ORDER + (("test",) if args.score_test else ())
 
     def log(message: str = "") -> None:
         print(message, flush=True)
@@ -114,6 +131,8 @@ def main() -> None:
     started = time.time()
     device = pii_model.pick_device(args.device)
     log(f"device: train={device} eval={args.eval_device}  seed={args.seed}")
+    log(f"training scaffolds: {train_scaffolds}"
+        + ("  (TEST will be scored)" if args.score_test else ""))
 
     corpus_rows = load_corpus_rows(args.corpus_limit, log)
     splits = build(
@@ -123,16 +142,19 @@ def main() -> None:
         n_switched=args.switched_size,
         seed=args.seed,
         corpus_rows=corpus_rows or None,
+        train_scaffolds=train_scaffolds,
     )
     for name, split in splits.items():
         log(f"split {name}: {len(split)} examples")
 
     leakage = leakage_report(splits)
-    if leakage.get("gen"):
-        raise SystemExit(
-            f"GEN leaks {len(leakage['gen'])} entity surfaces from our own generator — "
-            f"refusing to report a number that cannot be trusted: {leakage['gen'][:5]}"
-        )
+    for held_out in ("gen", "test"):
+        if leakage.get(held_out):
+            raise SystemExit(
+                f"{held_out.upper()} leaks {len(leakage[held_out])} entity surfaces from our own "
+                f"generator — refusing to report a number that cannot be trusted: "
+                f"{leakage[held_out][:5]}"
+            )
     log(f"leakage check: GEN shares 0 entity surfaces with the synthetic training data "
         f"(DEV shares {len(leakage.get('dev', []))}, by design)")
     coincidences = leakage.get("gen_vs_corpus", [])
@@ -173,7 +195,7 @@ def main() -> None:
     reports: dict[str, Report] = {}
     latencies: dict[str, float] = {}
     log("")
-    for name in EVAL_ORDER:
+    for name in eval_order:
         if name not in splits:
             continue
         report, per_sentence = evaluate(
@@ -221,6 +243,9 @@ def main() -> None:
             "eval_device": args.eval_device,
             "sizes": {name: len(split) for name, split in splits.items()},
             "corpus_limit": args.corpus_limit,
+            "train_scaffolds": list(train_scaffolds),
+            "label": args.label,
+            "scored_test": args.score_test,
         },
         "environment": environment(),
         "training": stats.as_dict(),
@@ -270,7 +295,7 @@ def build_report(metrics: dict, reports: dict[str, Report], splits: dict) -> str
         "| set | what it measures |",
         "| --- | --- |",
     ]
-    for name in EVAL_ORDER:
+    for name in eval_order:
         if name in splits:
             flag = " **(optimistic)**" if splits[name].optimistic else ""
             lines.append(f"| `{name}`{flag} | {splits[name].note} |")

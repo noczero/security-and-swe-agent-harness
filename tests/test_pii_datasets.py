@@ -7,21 +7,27 @@ promise; with it, a GEN score cannot come from memorisation.
 
 import pytest
 
-from pii.datasets import (
-    HELDOUT_SCAFFOLDS,
-    TRAIN_SCAFFOLDS,
-    build,
-    leakage_report,
-    support,
-    training_examples,
-)
+from pii.datasets import build, leakage_report, support, training_examples
 from pii.schema import Span, bio_to_spans, presplit, spans_to_bio
-from pii.synth import SCAFFOLDS, Example, Pools, Synthesiser
+from pii.synth import (
+    GEN_SCAFFOLDS,
+    SCAFFOLDS,
+    SHIPPED_SCAFFOLDS,
+    TEST_SCAFFOLDS,
+    TRAIN_SCAFFOLDS,
+    Example,
+    Pools,
+    Synthesiser,
+)
 
 
 @pytest.fixture(scope="module")
 def splits():
     return build(n_train=1200, n_dev=200, n_gen=300, n_switched=200, seed=0)
+
+
+def frames(indices):
+    return {v[i] for v in SCAFFOLDS.values() for i in indices if i < len(v)}
 
 
 class TestSeparation:
@@ -30,20 +36,37 @@ class TestSeparation:
         leaked = leakage_report(splits)["gen"]
         assert not leaked, f"GEN leaks {len(leaked)} entity surfaces from training, e.g. {leaked[:5]}"
 
-    def test_gen_uses_scaffolds_training_never_saw(self):
-        train_frames = {v[TRAIN_SCAFFOLDS % len(v)] for v in SCAFFOLDS.values()}
-        gen_frames = {v[HELDOUT_SCAFFOLDS % len(v)] for v in SCAFFOLDS.values()}
-        assert not (train_frames & gen_frames), "GEN must not reuse a training frame"
+    def test_test_shares_no_entity_surface_with_training(self, splits):
+        leaked = leakage_report(splits)["test"]
+        assert not leaked, f"TEST leaks {len(leaked)} entity surfaces from training, e.g. {leaked[:5]}"
+
+    def test_the_three_scaffold_groups_are_mutually_disjoint(self):
+        """Train, GEN and TEST must not share a single sentence frame."""
+        train, gen, test = frames(TRAIN_SCAFFOLDS), frames(GEN_SCAFFOLDS), frames(TEST_SCAFFOLDS)
+        assert not (train & gen), "GEN must not reuse a training frame"
+        assert not (train & test), "TEST must not reuse a training frame"
+        assert not (gen & test), "TEST must not reuse a GEN frame — it is the untuned set"
+
+    def test_the_shipped_configuration_is_a_subset_of_the_widened_one(self):
+        """So the control differs from the variant only in frame diversity."""
+        assert set(SHIPPED_SCAFFOLDS) < set(TRAIN_SCAFFOLDS)
+
+    def test_test_is_disjoint_from_gen_by_entity_too(self, splits):
+        gen = {s.text_from(e.text) for e in splits["gen"].examples for s in e.spans}
+        test = {s.text_from(e.text) for e in splits["test"].examples for s in e.spans}
+        assert not (gen & test), "TEST must not share entities with the set used for tuning"
 
     def test_dev_is_expected_to_leak_and_is_labelled_optimistic(self, splits):
         """DEV shares pools and scaffolds by design — so it must be flagged."""
         assert splits["dev"].optimistic
         assert "memorisation" in splits["dev"].note.lower()
 
-    def test_every_pool_is_split_disjointly(self):
-        train, held = Pools.split(seed=0)
+    def test_every_pool_is_split_three_ways_disjointly(self):
+        train, gen, test = Pools.split(seed=0)
         for field in ("surnames", "given", "en_first", "en_last", "provinces", "roads", "org_bases", "en_orgs"):
-            assert not (set(getattr(train, field)) & set(getattr(held, field)))
+            a, b, c = (set(getattr(p, field)) for p in (train, gen, test))
+            assert not (a & b) and not (a & c) and not (b & c), f"{field} leaks between partitions"
+            assert a and b and c, f"{field} left a partition empty"
 
 
 class TestCorpusSourceIsTrackedSeparately:

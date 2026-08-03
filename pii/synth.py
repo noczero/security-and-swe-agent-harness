@@ -58,24 +58,204 @@ HONORIFICS = ["님", "씨", "군", "양", "선생님", "교수님"]
 # Issuer prefixes by documented card-scheme ranges; numbers are Luhn-completed.
 CARD_PREFIXES = ["4", "51", "52", "53", "54", "55", "37", "9430"]
 
-# Sentence scaffolds, partitioned like the entity pools. The GEN evaluation set
-# uses the held-out half, so a high GEN score cannot come from having memorised
-# the frame a sentence is built on - only from having learned the entity.
+# Frames that carry NO cue to the entity's type, shared *verbatim and at matching
+# indices* by RRN, PHONE and CARD.
+#
+# These are the load-bearing part of the scaffold inventory, and they exist
+# because of a measurement rather than a hunch. The first trained model scored
+# 1.000 on RRN with training frames and 0.244 without them, and inspecting its
+# predictions showed 40 of 61 held-out RRNs labelled PHONE. It had learned "the
+# number that follows 주민등록번호" instead of the RRN's own shape.
+#
+# Inside one of these frames there is no cue to read. The only thing that can
+# assign the right label is the value's structure, so the gradient has nowhere
+# else to go.
+AGNOSTIC_KO_ID = [
+    "다음 정보를 확인해 주세요: {X}",
+    "{X} 맞습니까?",
+    "첨부 문서에 {X} 기재되어 있습니다",
+    "아래 항목을 검토해 주세요 — {X}",
+]
+
+# Sentence scaffolds, partitioned by index so training, tuning and the final test
+# never share a frame.
+#
+# The layout is deliberate:
+#
+#   0-1   the original two frames, kept so the shipped configuration can be
+#         reproduced exactly as an experimental control
+#   2-5   widened training frames
+#   6-7   GEN — the iteration set
+#   8-9   TEST — scored once, at the end
+#
+# Each held-out pair holds one *cued* frame and one *type-agnostic* frame, so no
+# configuration is graded on a distribution skewed towards its own strength.
 SCAFFOLDS = {
-    "ko_person":  ["{X}{P} 어제 회의에 참석했습니다",     "{X}{P} 오늘 휴가를 냈습니다"],
-    "ko_rrn":     ["주민등록번호 {X} 확인 부탁드립니다",   "신청서에 {X} 적어 주세요"],
-    "ko_phone":   ["연락처 {X}{P} 변경되었습니다",        "긴급 시 {X}{P} 전화하세요"],
-    "ko_address": ["배송지는 {X}{P} 입니다",              "사무실이 {X}{P} 이전했습니다"],
-    "ko_org":     ["{X}{P} 신규 계약을 체결했습니다",      "{X}{P} 채용 공고를 냈습니다"],
-    "ko_card":    ["결제 카드번호 {X} 등록 완료",          "환불 카드 {X} 확인했습니다"],
-    "en_person":  ["Please contact {X} about the report", "The reviewer assigned was {X} last week"],
-    "en_email":   ["Send the invoice to {X} today",        "Replies should go to {X} instead"],
-    "en_card":    ["The card number is {X} for reference", "Charge it to {X} on file"],
-    "en_org":     ["The agreement with {X} was signed",    "A partnership with {X} was announced"],
-    "hard_name":  ["{X}은 학교에 갔습니다",                "{X}은 회의를 준비했습니다"],
-    "hard_addr":  ["{X}로 이사했습니다",                  "{X}로 배송해 주세요"],
-    "switched":   ["담당 {K}{P} {E} 에게 전달했습니다",    "확인 요청 {K}{P} {E} 참조 바랍니다"],
+    "ko_person": [
+        "{X}{P} 어제 회의에 참석했습니다",
+        "{X}{P} 오늘 휴가를 냈습니다",
+        "{X}{P} 보고서를 제출했습니다",
+        "담당자 {X}{P} 배정되었습니다",
+        "{X}{P} 내일 출장을 갑니다",
+        "회의록은 {X}{P} 작성했습니다",
+        "{X}{P} 교육을 이수했습니다",
+        "추천인은 {X} 입니다",
+        "{X}{P} 프로젝트를 맡았습니다",
+        "면담 요청자는 {X} 입니다",
+    ],
+    "ko_rrn": [
+        "주민등록번호 {X} 확인 부탁드립니다",
+        "신청서에 {X} 적어 주세요",
+        "주민번호 {X} 대조를 마쳤습니다",
+        AGNOSTIC_KO_ID[0],
+        "등록번호는 {X} 입니다",
+        AGNOSTIC_KO_ID[1],
+        "주민등록번호란에 {X} 기입했습니다",
+        AGNOSTIC_KO_ID[2],
+        "본인 확인용 주민번호 {X} 제출합니다",
+        AGNOSTIC_KO_ID[3],
+    ],
+    "ko_phone": [
+        "연락처 {X}{P} 변경되었습니다",
+        "긴급 시 {X}{P} 전화하세요",
+        "휴대폰 번호 {X} 저장해 두었습니다",
+        AGNOSTIC_KO_ID[0],
+        "전화번호 {X} 안내드립니다",
+        AGNOSTIC_KO_ID[1],
+        "사무실 연락처 {X} 공유합니다",
+        AGNOSTIC_KO_ID[2],
+        "통화 가능한 번호 {X} 남깁니다",
+        AGNOSTIC_KO_ID[3],
+    ],
+    "ko_card": [
+        "결제 카드번호 {X} 등록 완료",
+        "환불 카드 {X} 확인했습니다",
+        "신용카드 {X} 승인되었습니다",
+        AGNOSTIC_KO_ID[0],
+        "카드번호 {X} 입력해 주세요",
+        AGNOSTIC_KO_ID[1],
+        "체크카드 {X} 연결했습니다",
+        AGNOSTIC_KO_ID[2],
+        "결제 수단 카드 {X} 변경합니다",
+        AGNOSTIC_KO_ID[3],
+    ],
+    "ko_address": [
+        "배송지는 {X}{P} 입니다",
+        "사무실이 {X}{P} 이전했습니다",
+        "등록된 주소는 {X} 입니다",
+        "{X}{P} 방문 예정입니다",
+        "계약서상 주소 {X} 확인했습니다",
+        "택배를 {X}{P} 보냈습니다",
+        "거주지가 {X}{P} 변경되었습니다",
+        "{X} 부근에서 만납시다",
+        "청구지 주소는 {X} 입니다",
+        "{X} 일대를 조사했습니다",
+    ],
+    "ko_org": [
+        "{X}{P} 신규 계약을 체결했습니다",
+        "{X}{P} 채용 공고를 냈습니다",
+        "{X}{P} 신제품을 발표했습니다",
+        "협력사는 {X} 입니다",
+        "{X}{P} 사무실을 확장했습니다",
+        "감사 대상은 {X} 입니다",
+        "{X}{P} 실적을 공시했습니다",
+        "발주처는 {X} 입니다",
+        "{X}{P} 지점을 열었습니다",
+        "수신처는 {X} 입니다",
+    ],
+    "en_person": [
+        "Please contact {X} about the report",
+        "The reviewer assigned was {X} last week",
+        "{X} approved the request yesterday",
+        "The meeting was chaired by {X}",
+        "Escalate this to {X} if it recurs",
+        "Notes were taken by {X}",
+        "{X} will present the findings",
+        "The account is managed by {X}",
+        "{X} signed off on the change",
+        "Please copy {X} on the reply",
+    ],
+    "en_email": [
+        "Send the invoice to {X} today",
+        "Replies should go to {X} instead",
+        "Forward the summary to {X}",
+        "The contact address is {X}",
+        "Add {X} to the distribution list",
+        "Confirmation was sent to {X}",
+        "Please write to {X} directly",
+        "Registered under {X}",
+        "Bounce notices go to {X}",
+        "The listed address is {X}",
+    ],
+    "en_card": [
+        "The card number is {X} for reference",
+        "Charge it to {X} on file",
+        "Payment was taken from {X}",
+        "Please verify {X} before processing",
+        "The saved card {X} has expired",
+        "Check the following: {X}",
+        "Refund was issued to {X}",
+        "The record shows {X}",
+        "Billing uses {X} by default",
+        "See the attached detail: {X}",
+    ],
+    "en_org": [
+        "The agreement with {X} was signed",
+        "A partnership with {X} was announced",
+        "{X} filed its annual report",
+        "The supplier is {X}",
+        "{X} opened a new office",
+        "The audit covered {X}",
+        "{X} acquired a competitor",
+        "The vendor of record is {X}",
+        "{X} published its results",
+        "Invoices are issued by {X}",
+    ],
+    "hard_name": [
+        "{X}은 학교에 갔습니다",
+        "{X}은 회의를 준비했습니다",
+        "{X}은 보고서를 읽었습니다",
+        "{X}은 오늘 결근했습니다",
+        "{X}은 자료를 정리했습니다",
+        "{X}은 회신을 기다립니다",
+        "{X}은 교육에 참석했습니다",
+        "{X}은 서류를 제출했습니다",
+        "{X}은 출장을 다녀왔습니다",
+        "{X}은 계약을 검토했습니다",
+    ],
+    "hard_addr": [
+        "{X}로 이사했습니다",
+        "{X}로 배송해 주세요",
+        "{X}로 서류를 보냈습니다",
+        "{X}로 방문하겠습니다",
+        "{X}로 주소를 변경했습니다",
+        "{X}로 등기를 발송했습니다",
+        "{X}로 택배가 도착했습니다",
+        "{X}로 안내해 주세요",
+        "{X}로 청구서를 보냅니다",
+        "{X}로 이전 예정입니다",
+    ],
+    "switched": [
+        "담당 {K}{P} {E} 에게 전달했습니다",
+        "확인 요청 {K}{P} {E} 참조 바랍니다",
+        "담당자 {K}{P} {E} 와 협의했습니다",
+        "보고자 {K}{P} {E} 에게 문의했습니다",
+        "작성자 {K}{P} {E} 로 표기되었습니다",
+        "책임자 {K}{P} {E} 확인했습니다",
+        "발신자 {K}{P} {E} 와 미팅했습니다",
+        "전달자 {K}{P} {E} 회신 바랍니다",
+        "요청자 {K}{P} {E} 에게 공유했습니다",
+        "승인자 {K}{P} {E} 처리했습니다",
+    ],
 }
+
+# Index groups. TRAIN_SCAFFOLDS is what a widened run trains on; SHIPPED_SCAFFOLDS
+# reproduces the two-frame configuration the first reported model was trained on,
+# so the two can be compared on identical held-out frames.
+SHIPPED_SCAFFOLDS = (0, 1)
+TRAIN_SCAFFOLDS = (0, 1, 2, 3, 4, 5)
+GEN_SCAFFOLDS = (6, 7)
+TEST_SCAFFOLDS = (8, 9)
 
 
 def has_batchim(syllable: str) -> bool:
@@ -174,20 +354,29 @@ class Pools:
     en_orgs: list[str]
 
     @staticmethod
-    def split(seed: int = 0) -> tuple["Pools", "Pools"]:
+    def split(seed: int = 0) -> tuple["Pools", "Pools", "Pools"]:
+        """Partition every pool three ways: train, GEN and TEST.
+
+        Three rather than two because GEN is used to *choose between*
+        configurations, which makes it a development set the moment it is read.
+        TEST exists so there is still a number nothing was tuned against.
+        """
         rng = random.Random(seed)
 
-        def halve(items: list[str]) -> tuple[list[str], list[str]]:
+        def thirds(items: list[str]) -> tuple[list[str], list[str], list[str]]:
             shuffled = sorted(items)
             rng.shuffle(shuffled)
-            middle = max(1, len(shuffled) // 2)
-            return shuffled[:middle], shuffled[middle:]
+            # Training gets the largest share; the two held-out sets only have to
+            # be big enough to combine into distinct entities.
+            cut_a = max(1, len(shuffled) // 2)
+            cut_b = cut_a + max(1, (len(shuffled) - cut_a) // 2)
+            return shuffled[:cut_a], shuffled[cut_a:cut_b], shuffled[cut_b:]
 
         parts = [
-            halve(x)
+            thirds(x)
             for x in (SURNAMES, GIVEN_SYLLABLES, EN_FIRST, EN_LAST, PROVINCES, ROADS, ORG_BASES, EN_ORGS)
         ]
-        return (Pools(*[p[0] for p in parts]), Pools(*[p[1] for p in parts]))
+        return tuple(Pools(*[p[i] for p in parts]) for i in range(3))
 
 
 @dataclass
@@ -200,15 +389,20 @@ class Example:
 class Synthesiser:
     """Generates labelled examples from a pool half."""
 
-    def __init__(self, pools: Pools, seed: int = 0, scaffold_half: int = 0):
-        """`scaffold_half` 0 is the training frames, 1 the held-out ones."""
+    def __init__(self, pools: Pools, seed: int = 0, scaffold_indices=TRAIN_SCAFFOLDS):
+        """`scaffold_indices` selects which sentence frames this instance may use.
+
+        Passing a narrow set is how the shipped two-frame configuration is
+        reproduced as an experimental control.
+        """
         self.pools = pools
         self.rng = random.Random(seed)
-        self.scaffold_half = scaffold_half
+        self.scaffold_indices = tuple(scaffold_indices)
 
     def _scaffold(self, key: str) -> str:
         options = SCAFFOLDS[key]
-        return options[self.scaffold_half % len(options)]
+        allowed = [options[i] for i in self.scaffold_indices if i < len(options)]
+        return self.rng.choice(allowed)
 
     # --- entity surfaces ---------------------------------------------------
 

@@ -1,0 +1,10 @@
+usage: train_pii.py [-h] [--train-size TRAIN_SIZE] [--dev-size DEV_SIZE]
+                    [--gen-size GEN_SIZE] [--switched-size SWITCHED_SIZE]
+                    [--corpus-limit CORPUS_LIMIT] [--epochs EPOCHS]
+                    [--batch-size BATCH_SIZE] [--learning-rate LEARNING_RATE]
+                    [--seed SEED] [--device DEVICE]
+                    [--eval-device EVAL_DEVICE] [--out OUT]
+                    [--weights WEIGHTS] [--skip-determinism]
+                    [--train-scaffolds TRAIN_SCAFFOLDS] [--score-test]
+                    [--label LABEL]
+train_pii.py: error: unrecognized arguments: --train-size 10000 --corpus-limit 2000 --epochs 3 --skip-determinism --dev-size 400 --gen-size 800 --switched-size 400

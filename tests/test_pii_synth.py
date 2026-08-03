@@ -11,6 +11,12 @@ import pytest
 from pii.encoding import decode, encode
 from pii.schema import bio_to_spans, normalise, presplit, spans_to_bio
 from pii.synth import (
+    AGNOSTIC_KO_ID,
+    GEN_SCAFFOLDS,
+    SCAFFOLDS,
+    SHIPPED_SCAFFOLDS,
+    TEST_SCAFFOLDS,
+    TRAIN_SCAFFOLDS,
     Pools,
     Synthesiser,
     has_batchim,
@@ -161,13 +167,52 @@ class TestPhones:
 
 class TestPoolPartition:
     def test_pools_are_disjoint_so_gen_is_meaningful(self):
-        train, held = Pools.split(seed=0)
+        train, gen, test = Pools.split(seed=0)
         for field in ("surnames", "given", "en_first", "en_last", "provinces", "roads", "org_bases", "en_orgs"):
-            overlap = set(getattr(train, field)) & set(getattr(held, field))
-            assert not overlap, f"{field} leaks between train and GEN: {overlap}"
+            overlap = (set(getattr(train, field)) & set(getattr(gen, field))) | (
+                set(getattr(train, field)) & set(getattr(test, field))
+            )
+            assert not overlap, f"{field} leaks out of training: {overlap}"
 
     def test_partition_is_deterministic(self):
         assert Pools.split(seed=0)[0].surnames == Pools.split(seed=0)[0].surnames
+
+
+class TestTypeAgnosticFrames:
+    """The fix for the measured cue-word dependence.
+
+    The first model scored 1.000 on RRN inside training frames and 0.244 outside
+    them, labelling 40 of 61 held-out RRNs as PHONE. It had learned the cue word.
+    These frames remove the cue entirely, and they only do their job if RRN,
+    PHONE and CARD share the *same* frame at the *same* index — otherwise the
+    frame itself becomes the new cue.
+    """
+
+    @pytest.mark.parametrize("index", list(AGNOSTIC_KO_ID and range(len(SCAFFOLDS["ko_rrn"]))))
+    def test_identifier_types_agree_on_which_frames_are_agnostic(self, index):
+        frames = {SCAFFOLDS[k][index] for k in ("ko_rrn", "ko_phone", "ko_card")}
+        if SCAFFOLDS["ko_rrn"][index] in AGNOSTIC_KO_ID:
+            assert len(frames) == 1, "an agnostic frame must be identical across identifier types"
+        else:
+            assert len(frames) == 3, "a cued frame must differ per type"
+
+    def test_no_agnostic_frame_names_an_entity_type(self):
+        for frame in AGNOSTIC_KO_ID:
+            for cue in ("주민등록번호", "주민번호", "전화", "연락처", "휴대폰", "카드"):
+                assert cue not in frame, f"{frame!r} still carries the cue {cue!r}"
+
+    def test_every_held_out_group_mixes_cued_and_agnostic_frames(self):
+        """So neither configuration is graded on a distribution skewed to it."""
+        for group in (GEN_SCAFFOLDS, TEST_SCAFFOLDS):
+            selected = [SCAFFOLDS["ko_rrn"][i] for i in group]
+            assert any(f in AGNOSTIC_KO_ID for f in selected), f"{group} has no agnostic frame"
+            assert any(f not in AGNOSTIC_KO_ID for f in selected), f"{group} has no cued frame"
+
+    def test_widening_actually_adds_agnostic_frames_to_training(self):
+        shipped = [SCAFFOLDS["ko_rrn"][i] for i in SHIPPED_SCAFFOLDS]
+        widened = [SCAFFOLDS["ko_rrn"][i] for i in TRAIN_SCAFFOLDS]
+        assert not any(f in AGNOSTIC_KO_ID for f in shipped), "the control must see no agnostic frame"
+        assert any(f in AGNOSTIC_KO_ID for f in widened), "the variant must see some"
 
 
 class TestCoverageAndDeterminism:
