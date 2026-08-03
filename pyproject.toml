@@ -25,3 +25,10 @@ dev = ["pytest>=8"]
 # The harness is run from the repo, not installed as a library, so uv should
 # resolve dependencies without trying to build this project itself.
 package = false
+
+[tool.pytest.ini_options]
+markers = [
+    # Needs network and downloads real corpora; excluded from the default run so
+    # the suite stays offline and fast.
+    "slow: exercises real public corpora over the network",
+]
