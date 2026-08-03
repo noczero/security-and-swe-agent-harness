@@ -384,6 +384,14 @@ and a reader is entitled to weigh that. The original probe responses are preserv
 `results/contamination.json` so the judgement can be checked independently rather than taken on
 trust.
 
+**The final run produced the mirror-image case, and the two signals earned their keep.** The
+harness's patch for `sphinx-doc__sphinx-9698` scored **1.0** against gold — flagged suspicious. The
+no-context probe for that same instance scored **0.0**: asked for the fix with no repository, the
+model cannot produce it. Memorisation would show in the probe. So the reading is that the agent
+solved the task and landed on the canonical fix, which is a good outcome wearing an alarming
+number. Having two independent signals is what makes that distinguishable; either alone would have
+been misleading, in opposite directions.
+
 **Residual uncertainty, stated rather than resolved.** The model did emit that exact line, which is
 weak evidence of familiarity with the post-fix file even though it misused it. With a single-line
 gold patch, `leaked_fraction` is necessarily 0 or 1 — a coarse instrument. The stronger reading is

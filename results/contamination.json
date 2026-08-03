@@ -172,9 +172,9 @@
     {
       "run": "harness",
       "instance_id": "sphinx-doc__sphinx-9698",
-      "similarity_to_gold": 0.0,
-      "empty_patch": true,
-      "verdict": "clean"
+      "similarity_to_gold": 1.0,
+      "empty_patch": false,
+      "verdict": "suspicious"
     }
   ]
 }
