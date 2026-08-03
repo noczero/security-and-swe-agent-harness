@@ -162,7 +162,7 @@ class TestPhones:
 class TestPoolPartition:
     def test_pools_are_disjoint_so_gen_is_meaningful(self):
         train, held = Pools.split(seed=0)
-        for field in ("surnames", "given", "en_first", "en_last", "provinces", "roads", "org_bases"):
+        for field in ("surnames", "given", "en_first", "en_last", "provinces", "roads", "org_bases", "en_orgs"):
             overlap = set(getattr(train, field)) & set(getattr(held, field))
             assert not overlap, f"{field} leaks between train and GEN: {overlap}"
 

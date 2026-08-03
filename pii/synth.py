@@ -58,6 +58,25 @@ HONORIFICS = ["님", "씨", "군", "양", "선생님", "교수님"]
 # Issuer prefixes by documented card-scheme ranges; numbers are Luhn-completed.
 CARD_PREFIXES = ["4", "51", "52", "53", "54", "55", "37", "9430"]
 
+# Sentence scaffolds, partitioned like the entity pools. The GEN evaluation set
+# uses the held-out half, so a high GEN score cannot come from having memorised
+# the frame a sentence is built on - only from having learned the entity.
+SCAFFOLDS = {
+    "ko_person":  ["{X}{P} 어제 회의에 참석했습니다",     "{X}{P} 오늘 휴가를 냈습니다"],
+    "ko_rrn":     ["주민등록번호 {X} 확인 부탁드립니다",   "신청서에 {X} 적어 주세요"],
+    "ko_phone":   ["연락처 {X}{P} 변경되었습니다",        "긴급 시 {X}{P} 전화하세요"],
+    "ko_address": ["배송지는 {X}{P} 입니다",              "사무실이 {X}{P} 이전했습니다"],
+    "ko_org":     ["{X}{P} 신규 계약을 체결했습니다",      "{X}{P} 채용 공고를 냈습니다"],
+    "ko_card":    ["결제 카드번호 {X} 등록 완료",          "환불 카드 {X} 확인했습니다"],
+    "en_person":  ["Please contact {X} about the report", "The reviewer assigned was {X} last week"],
+    "en_email":   ["Send the invoice to {X} today",        "Replies should go to {X} instead"],
+    "en_card":    ["The card number is {X} for reference", "Charge it to {X} on file"],
+    "en_org":     ["The agreement with {X} was signed",    "A partnership with {X} was announced"],
+    "hard_name":  ["{X}은 학교에 갔습니다",                "{X}은 회의를 준비했습니다"],
+    "hard_addr":  ["{X}로 이사했습니다",                  "{X}로 배송해 주세요"],
+    "switched":   ["담당 {K}{P} {E} 에게 전달했습니다",    "확인 요청 {K}{P} {E} 참조 바랍니다"],
+}
+
 
 def has_batchim(syllable: str) -> bool:
     """True when a Hangul syllable ends in a final consonant.
@@ -152,6 +171,7 @@ class Pools:
     provinces: list[str]
     roads: list[str]
     org_bases: list[str]
+    en_orgs: list[str]
 
     @staticmethod
     def split(seed: int = 0) -> tuple["Pools", "Pools"]:
@@ -163,7 +183,10 @@ class Pools:
             middle = max(1, len(shuffled) // 2)
             return shuffled[:middle], shuffled[middle:]
 
-        parts = [halve(x) for x in (SURNAMES, GIVEN_SYLLABLES, EN_FIRST, EN_LAST, PROVINCES, ROADS, ORG_BASES)]
+        parts = [
+            halve(x)
+            for x in (SURNAMES, GIVEN_SYLLABLES, EN_FIRST, EN_LAST, PROVINCES, ROADS, ORG_BASES, EN_ORGS)
+        ]
         return (Pools(*[p[0] for p in parts]), Pools(*[p[1] for p in parts]))
 
 
@@ -177,9 +200,15 @@ class Example:
 class Synthesiser:
     """Generates labelled examples from a pool half."""
 
-    def __init__(self, pools: Pools, seed: int = 0):
+    def __init__(self, pools: Pools, seed: int = 0, scaffold_half: int = 0):
+        """`scaffold_half` 0 is the training frames, 1 the held-out ones."""
         self.pools = pools
         self.rng = random.Random(seed)
+        self.scaffold_half = scaffold_half
+
+    def _scaffold(self, key: str) -> str:
+        options = SCAFFOLDS[key]
+        return options[self.scaffold_half % len(options)]
 
     # --- entity surfaces ---------------------------------------------------
 
@@ -207,7 +236,7 @@ class Synthesiser:
     def organisation(self) -> str:
         rng = self.rng
         if rng.random() < 0.3:
-            return rng.choice(EN_ORGS)
+            return rng.choice(self.pools.en_orgs)
         space = " " if rng.random() < 0.6 else ""
         return f"{rng.choice(self.pools.org_bases)}{space}{rng.choice(ORG_SUFFIXES)}"
 
@@ -229,60 +258,66 @@ class Synthesiser:
             suffix = rng.choice(HONORIFICS)
         else:
             suffix = ""
-        template = f"{{X}}{suffix} 어제 회의에 참석했습니다"
+        template = self._scaffold("ko_person").replace("{P}", suffix)
         return self._place(template, "{X}", name, "PER", "ko")
 
     def korean_rrn(self) -> Example:
-        return self._place("주민등록번호 {X} 확인 부탁드립니다", "{X}", rrn(self.rng), "RRN", "ko")
+        return self._place(self._scaffold("ko_rrn"), "{X}", rrn(self.rng), "RRN", "ko")
 
     def korean_phone(self) -> Example:
         value = korean_phone(self.rng)
         tail = particle(value, "to") if self.rng.random() < 0.5 else ""
-        return self._place(f"연락처 {{X}}{tail} 변경되었습니다", "{X}", value, "PHONE", "ko")
+        return self._place(self._scaffold("ko_phone").replace("{P}", tail), "{X}", value, "PHONE", "ko")
 
     def korean_address(self) -> Example:
         value = self.address()
         tail = self.rng.choice(["에서", "로", "에", ""])
-        return self._place(f"배송지는 {{X}}{tail} 입니다", "{X}", value, "ADDRESS", "ko")
+        return self._place(self._scaffold("ko_address").replace("{P}", tail), "{X}", value, "ADDRESS", "ko")
 
     def korean_org(self) -> Example:
         value = self.organisation()
         tail = particle(value, "topic") if self.rng.random() < 0.5 else ""
-        return self._place(f"{{X}}{tail} 신규 계약을 체결했습니다", "{X}", value, "ORG", "ko")
+        return self._place(self._scaffold("ko_org").replace("{P}", tail), "{X}", value, "ORG", "ko")
 
     def korean_card(self) -> Example:
         value = luhn_complete(self.rng.choice(CARD_PREFIXES), self.rng)
         if self.rng.random() < 0.5:
             value = "-".join(value[i : i + 4] for i in range(0, 16, 4))
-        return self._place("결제 카드번호 {X} 등록 완료", "{X}", value, "CARD", "ko")
+        return self._place(self._scaffold("ko_card"), "{X}", value, "CARD", "ko")
 
     def english_person(self) -> Example:
-        return self._place("Please contact {X} about the report", "{X}", self.english_name(), "PER", "en")
+        return self._place(self._scaffold("en_person"), "{X}", self.english_name(), "PER", "en")
 
     def english_email(self) -> Example:
-        return self._place("Send the invoice to {X} today", "{X}", self.email(), "EMAIL", "en")
+        return self._place(self._scaffold("en_email"), "{X}", self.email(), "EMAIL", "en")
 
     def english_card(self) -> Example:
         value = luhn_complete(self.rng.choice(CARD_PREFIXES), self.rng)
-        return self._place("The card number is {X} for reference", "{X}", value, "CARD", "en")
+        return self._place(self._scaffold("en_card"), "{X}", value, "CARD", "en")
 
     def english_org(self) -> Example:
-        return self._place("The agreement with {X} was signed", "{X}", self.rng.choice(EN_ORGS), "ORG", "en")
+        return self._place(self._scaffold("en_org"), "{X}", self.rng.choice(self.pools.en_orgs), "ORG", "en")
 
     def code_switched(self) -> Example:
         """Both languages, both entity types, in one sentence."""
         rng = self.rng
         korean = self.korean_name()
         english = self.english_name() if rng.random() < 0.5 else self.email()
-        label = "PER" if " " in english and "@" not in english else "EMAIL"
-        prefix = "담당자 "
-        middle = f"{particle(korean, 'subject')} {english}"
-        text = normalise(f"{prefix}{korean}{middle} 에게 전달했습니다")
-        start_en = text.index(english)
+        label = "EMAIL" if "@" in english else "PER"
+        frame = self._scaffold("switched")
+        text = normalise(
+            frame.replace("{K}", korean)
+            .replace("{P}", particle(korean, "subject"))
+            .replace("{E}", english)
+        )
+        start_ko = text.index(korean)
+        start_en = text.index(english, start_ko + len(korean))
         return Example(
             text=text,
-            spans=[Span(len(prefix), len(prefix) + len(korean), "PER"),
-                   Span(start_en, start_en + len(english), label)],
+            spans=[
+                Span(start_ko, start_ko + len(korean), "PER"),
+                Span(start_en, start_en + len(english), label),
+            ],
             bucket="code_switched",
         )
 
@@ -299,12 +334,12 @@ class Synthesiser:
         rng = self.rng
         if rng.random() < 0.5:
             name = rng.choice(self.pools.surnames) + "지은"
-            template = "{X}은 학교에 갔습니다"
+            template = self._scaffold("hard_name")
             return self._place(template, "{X}", name, "PER", "ko")
         province = "강원도" if rng.random() < 0.5 else "경기도"
         district = rng.choice(DISTRICTS)
         value = f"{province} {district} {rng.choice(self.pools.roads)} {rng.randint(1, 200)}"
-        return self._place("{X}로 이사했습니다", "{X}", value, "ADDRESS", "ko")
+        return self._place(self._scaffold("hard_addr"), "{X}", value, "ADDRESS", "ko")
 
     # --- driver ------------------------------------------------------------
 
