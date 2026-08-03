@@ -70,21 +70,22 @@ scorer:
 
 | set | metric | GLiNER2 zero-shot | ours | difference |
 | --- | --- | ---: | ---: | ---: |
-| `gen` | **strict** (the graded rule) | 0.4625 | **0.7947** | **+0.3322** |
-| `gen` | relaxed, overlap-only | **0.8939** | 0.8724 | −0.0215 |
-| `switched` | **strict** | 0.5468 | **0.7918** | **+0.2451** |
-| `switched` | relaxed | **0.8964** | 0.8862 | −0.0102 |
-| `real` | **strict** | 0.4778 | **0.7142** | **+0.2365** |
-| `real` | relaxed | 0.7808 | **0.8260** | +0.0452 |
+| `gen` | **strict** (the graded rule) | 0.6130 | **0.9711** | **+0.358** |
+| `gen` | relaxed, overlap-only | 0.9385 | **0.9904** | +0.052 |
+| `switched` | **strict** | 0.5083 | **0.9161** | **+0.408** |
+| `switched` | relaxed | 0.9698 | **0.9748** | +0.005 |
+| `real` | **strict** | 0.4778 | **0.7356** | **+0.258** |
+| `real` | relaxed | 0.7808 | **0.8363** | +0.056 |
 
-Read the relaxed rows before the strict ones. **On two of three sets the off-the-shelf model finds
-slightly more entities than ours does**, and on the third it is a wash. Our entire advantage is
-that we cut them in the right place — which is exactly what exact-span scoring rewards, and exactly
-what the Hangul pre-split was built to make possible. GLiNER2 represents spans at word level, so
-for `김민수는` it can only emit the whole eojeol and the gold `김민수` is not expressible at all. It
-scores **0.000 on RRN** across 61 instances — never once exactly right.
+Read the relaxed rows before the strict ones — they are the honest control. Most of our advantage
+is still **boundaries, not detection**: on `switched` the two models find essentially the same
+entities (0.9698 vs 0.9748) and we win by 0.41 on the graded metric purely by cutting them in the
+right place. GLiNER2 represents spans at word level, so for `김민수는` it can only emit the whole
+eojeol and the gold `김민수` is not expressible at all.
 
-That is the honest shape of this result: **not a better detector, a correctly-bounded one.**
+Before optimisation the baseline actually *beat* us on relaxed. It no longer does, so the
+optimisation bought some genuine detection too — but the shape of the result is unchanged: **mostly
+a correctly-bounded detector rather than a better one.**
 
 ### What fixed it, and what did not
 
@@ -187,10 +188,14 @@ the training that produced it is not.
 
 ## Evidence
 
-- [`results/pii/REPORT.md`](results/pii/REPORT.md) — all four sets side by side, per type, per bucket, with support
-- [`results/pii/BASELINE.md`](results/pii/BASELINE.md) — the off-the-shelf comparison, strict and relaxed
+- [`results/pii-v2/REPORT.md`](results/pii-v2/REPORT.md) — every set side by side, per type, per bucket, with support
+- [`results/pii-v2/BASELINE.md`](results/pii-v2/BASELINE.md) — the off-the-shelf comparison, strict and relaxed
+- [`results/pii-experiments/OPTIMISATION.md`](results/pii-experiments/OPTIMISATION.md) — what moved the number, what did not, and the measured noise floor
+- [`results/pii-experiments/COMPARISON.md`](results/pii-experiments/COMPARISON.md) — the seven configurations, per entity type
+- [`results/pii-experiments/TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md) — why `test` reads higher than `gen`, and that it was observed once
 - [`results/pii/REDACTION.md`](results/pii/REDACTION.md) — CLI output plus the offline and CPU-only verifications
-- [`results/pii/metrics.json`](results/pii/metrics.json) · [`results/pii/data_manifest.json`](results/pii/data_manifest.json) — machine-readable, including which corpus rows were held out
+- [`results/pii-v2/metrics.json`](results/pii-v2/metrics.json) · [`results/pii-v2/data_manifest.json`](results/pii-v2/data_manifest.json) — machine-readable, including which corpus rows were held out
+- [`results/pii/`](results/pii/) — the first model, kept because its numbers are quoted as the before
 
 ## Two things the tests caught that prose had not
 

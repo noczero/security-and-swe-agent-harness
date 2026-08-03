@@ -10,6 +10,7 @@ Four commands:
 
 ```bash
 uv run --frozen python scripts/train_pii.py                       # build data, train, evaluate
+uv run --frozen python scripts/compare_pii_runs.py <runs...>      # compare configurations safely
 uv run --frozen python scripts/baseline_pii.py                    # off-the-shelf comparison
 uv run --frozen python scripts/redact.py --text "..."             # detect + redact, CPU, offline
 uv run --frozen pytest tests/ -q                                  # the invariants
@@ -75,8 +76,9 @@ than to flatter it.
 
 ## Data: synthesis-first, because the public corpora do not exist
 
-23,651 training examples / 28,297 gold spans: 20,000 from our generator and 3,651 rows of real
-text from KLUE-NER and Few-NERD. Full detail in the [data card](../DATA_CARD.md).
+33,953 training examples / 41,806 gold spans: 23,000 from our generator (20,000 positives plus
+3,000 negatives) and 10,953 rows of real text from KLUE-NER and Few-NERD, oversampled ×3. Full
+detail in the [data card](../DATA_CARD.md).
 
 The split is not a preference. It is what the corpus survey found:
 
@@ -101,12 +103,21 @@ on a held-out slice of its own generator, over four templates.
 templates, so it measured memorisation. Any future number quoted from the training generator should
 be disbelieved, including by us. The evaluation is designed around that:
 
-| set | pools | scaffolds | what a high score proves |
+| set | pools | frames | what a high score proves |
 | --- | --- | --- | --- |
 | `dev` | shared with training | shared with training | that the run is not broken. **Nothing else.** |
-| `gen` | **held out** | **held out** | entities were learned, not frames memorised |
+| `gen` | **held out** | **held out** | entities were learned, not frames memorised — but it is also the **development** set |
+| `test` | **a third partition** | **a third partition** | nothing was tuned against it |
 | `switched` | held out | held out | that our code-switching generator is learnable |
 | `real` | n/a | n/a — real text | PER/ORG transfer to naturally-occurring sentences |
+
+**`gen` stopped being reportable the moment it was used to diagnose a failure.** It was read
+repeatedly and selected against during optimisation, which makes it a development set — so the
+pools and the ten frames per type are split three ways and `test` sits behind an explicit flag.
+`test` has its own caveats, recorded rather than glossed: it has been observed once, and it is
+probably *easier* than `gen` because both of `gen`'s hard-negative carrier nouns are unseen in
+training while both of `test`'s appear in training frames. Being untouched makes it honest about
+tuning; it does not make it hard.
 
 The pool partition is **asserted in code**, and the training run aborts if `gen` shares a single
 entity surface with the generator's training half. That assertion caught a real leak on its first
@@ -182,15 +193,16 @@ differed from `dev` by *the sentence scaffold alone* — their scores isolated f
 exactly. That made it a data finding rather than a model one, and it is what the optimisation below
 set out to fix.
 
-### `real`: 0.7142, and what it is not
+### `real`: 0.7356, and what it is not
 
 `real` covers **only PER and ORG**, because the public corpora are general NER rather than PII. It
 says nothing about the five types above and its micro-F1 is not comparable with the synthetic
-sets' — different types, different text. PER 0.766, ORG 0.648 on naturally-occurring sentences.
+sets' — different types, different text. PER 0.806, ORG 0.643 on naturally-occurring sentences,
+and ORG is now the weakest thing in the model.
 
 And it is **quarantined by row, not by entity**. A news corpus mentions the same people and
 organisations repeatedly, so the leakage report shows `real` sharing **315 entity surfaces** with
-the corpus rows used in training. Its 0.7142 measures performance on unseen *sentences* about
+the corpus rows used in training. Its 0.7356 measures performance on unseen *sentences* about
 partly-seen *entities* — not clean generalisation. `gen` is the set with the strong claim behind
 it; `real` is the set with the realistic text. Neither is both, and quarantining by entity is the
 fix.
@@ -202,26 +214,28 @@ scorer, both metrics:
 
 | set | metric | GLiNER2 zero-shot | ours | difference |
 | --- | --- | ---: | ---: | ---: |
-| `gen` | **strict** (graded) | 0.4625 | **0.7947** | **+0.3322** |
-| `gen` | relaxed | **0.8939** | 0.8724 | −0.0215 |
-| `switched` | **strict** | 0.5468 | **0.7918** | **+0.2451** |
-| `switched` | relaxed | **0.8964** | 0.8862 | −0.0102 |
-| `real` | **strict** | 0.4778 | **0.7142** | **+0.2365** |
-| `real` | relaxed | 0.7808 | **0.8260** | +0.0452 |
+| `gen` | **strict** (graded) | 0.6130 | **0.9711** | **+0.358** |
+| `gen` | relaxed | 0.9385 | **0.9904** | +0.052 |
+| `switched` | **strict** | 0.5083 | **0.9161** | **+0.408** |
+| `switched` | relaxed | 0.9698 | **0.9748** | +0.005 |
+| `real` | **strict** | 0.4778 | **0.7356** | **+0.258** |
+| `real` | relaxed | 0.7808 | **0.8363** | +0.056 |
 
 Reporting only the strict column would be a strawman, and reporting our strict against its relaxed
 would be worse. So both, for both models.
 
-**On the relaxed metric the off-the-shelf zero-shot model beats us on two of three sets.** It finds
-the entities. What it cannot do is stop before the particle: it scores **0.000 on RRN across 61
-instances** and 0.423 on `gen` PER, against 0.884 for ours.
+**The relaxed column is where the claim gets its correct size.** On `switched` the two models find
+essentially the same entities — 0.9698 against 0.9748 — and we win the graded metric by 0.41 purely
+by cutting them in the right place. What GLiNER2 cannot do is stop before the particle: it
+represents spans at word level, so `김민수` inside `김민수는` is not expressible at all.
 
-So the fine-tuning did not buy a better detector. It bought a correctly-bounded one. That is a
-smaller claim than "we beat the off-the-shelf model by 33 points", and it is the one the evidence
-supports. It also happens to be the direct experimental confirmation of the architecture argument
-at the top of this document: the exact-span requirement, not detection quality, is what disqualified
-word-level span representation — and the Hangul pre-split is what converts detection into exact
-spans.
+This is the direct experimental confirmation of the architecture argument at the top of this
+document: the exact-span requirement, not detection quality, is what disqualified word-level span
+representation, and Hangul pre-splitting is what converts detection into exact spans.
+
+Before optimisation the baseline **beat** us on the relaxed metric on two of three sets. It no
+longer does, so some genuine detection was bought along the way. The shape of the result is
+unchanged though: mostly a correctly-bounded detector rather than a better one.
 
 ## The precision/recall trade-off, and why the shipped balance is not the right one
 
@@ -272,8 +286,14 @@ this document are noise.** Re-running the command reproduces them approximately,
 *is* exactly reproducible is inference — forward passes are bitwise identical on both devices, so
 the shipped artifact behaves deterministically even though the process that produced it did not.
 
+**What that costs in F1 was then measured directly.** One configuration was trained twice with an
+identical seed, and the two runs differ by **0.018 on `gen`, 0.037 on `switched` and 0.022 on
+`real`**. That is the resolution limit of every number in this document: differences smaller than
+it are not real, and several improvements recorded during optimisation fall inside it.
+
 Fixing this properly means training on CPU (far slower) or quoting a mean over several seeds.
-Neither was done here, and single-run numbers with no confidence interval are a real limitation.
+Neither was done, and the spread above comes from a single pair of runs — enough to establish that
+0.01 differences cannot be resolved, not enough to be a confidence interval.
 
 ## Optimisation: what moved the number, and what did not
 
@@ -395,19 +415,31 @@ especially when they are flattering.
    model weak on those, that decision is the most likely cause.
 5. **Sentence-length inputs only.** No documents, tables or forms, which is where PII usually lives.
 6. **No adversarial input.** No spaced digits, no `at`-for-`@`, no full-width forms.
-7. **Single seed, single run.** No confidence intervals; and on MPS a re-run does not reproduce
-   exactly, so the trailing digits of every number here are noise.
+7. **Single seed, single run.** On MPS a re-run does not reproduce, and the measured spread is
+   **0.018 on `gen`, 0.037 on `switched`, 0.022 on `real`** — larger than several of the
+   improvements recorded during optimisation. Every number here should be read at that resolution.
+8. **`gen` is a development set now.** It was read repeatedly and selected against during
+   optimisation, so its 0.9711 is optimistic by construction. `test` exists for that reason and has
+   [its own caveats](../results/pii-experiments/TEST-SET-DISCLOSURE.md).
+9. **Configurations were chosen at half scale.** Seven were compared at 10,000 synthetic training
+   examples so the sweep would fit in an afternoon; the final model trained at 20,000. That assumes
+   the ranking holds across scale, which was not verified.
 
 ## Next steps
 
-1. **Threshold sweep and a recall-weighted operating point**, reported as per-type PR curves.
-2. **Train on CPU or with a deterministic MPS path** so the reported numbers are exactly
-   reproducible, and quote a mean over seeds rather than one run.
-3. **Widen the scaffold inventory** substantially — the dev-to-gen gap is a direct measurement of
-   how much this narrowness costs.
-4. **Source a real Korean given-name distribution**, which is the highest-value data fix available.
-5. **Evaluate on documents**, not sentences.
-6. Compare against `klue/roberta-base` on the Korean subset to test whether pre-splitting really
+1. **More real text, and better real evaluation.** This is now the binding constraint: the whole
+   optimisation moved `real` by +0.021 against a noise floor of 0.022. `real` also covers only PER
+   and ORG, so five of seven types have no real-text evidence at all. Quarantining **by entity**
+   rather than by row would make it a genuine generalisation test.
+2. **`ORG` on real prose, at 0.643**, is the weakest thing in the model and the most obvious target.
+3. **Several seeds per configuration**, so differences of 0.01 can be resolved at all. Everything
+   here is a single run.
+4. **Threshold sweep and a recall-weighted operating point**, reported as per-type PR curves.
+5. **Source a real Korean given-name distribution.** The pool was widened during optimisation, but
+   from a construction to a larger construction — and widening it *without* adding real text made
+   real-text performance worse, which is itself a warning.
+6. **Evaluate on documents**, not sentences.
+7. Compare against `klue/roberta-base` on the Korean subset to test whether pre-splitting really
    closed the boundary gap, which is still an untested bet.
 
 ## Time invested and scope
@@ -424,8 +456,15 @@ ruined this task — NFKC shifting offsets, particles making Korean spans unrepr
 held-out set that shares its generator with training — are all data and measurement problems. Two
 of them were caught by assertions rather than by inspection.
 
-**Compute:** one 28-minute training run (plus one aborted at the leakage check), two ~12-minute
-baseline runs, and a handful of two-minute smoke runs.
+A second day went into optimisation, and its shape was the same: seven configurations trained and
+compared, of which the *measurement* work — the three-way split, the evaluation fingerprints, the
+corpus-quarantine guard, and the replicate run that supplied an error bar — mattered more than any
+individual configuration. Two of the seven improvements turned out to be real; the rest were inside
+the noise, and finding that out required building the thing that could tell the difference.
+
+**Compute:** one 28-minute and one 43-minute full-scale training run, nine reduced-scale runs, three
+~12-minute baseline runs, and a handful of two-minute smoke runs. Two runs were discarded — one
+aborted at the leakage check, one invalidated by an evaluation-set change mid-queue.
 
 ### Scope reductions
 
@@ -449,6 +488,11 @@ Stated here rather than left for a reader to find.
    `klue/roberta-base` on the Korean subset for one epoch and compare, which would settle whether
    pre-splitting really closed XLM-R's boundary handicap. It was not run. Given that Korean is
    where the entire dev-to-gen gap lives, this is the comparison most worth having.
-6. **Two sentence scaffolds per entity type.** The results show this is the binding constraint on
-   Korean generalisation. It is cheap to fix and was not fixed, because the measurement that
-   revealed it came from the run that also produced the reported numbers.
+6. **Fixed, then re-measured.** Two scaffolds per type was the binding constraint on Korean
+   generalisation; the inventory is now ten per type with negatives alongside, and `gen` rose from
+   0.8126 to 0.9711. What did *not* get fixed is the thing that replaced it as the binding
+   constraint: real-text performance, which moved by 0.021 against a noise floor of 0.022.
+7. **The name-pool widening is retained without being demonstrated.** In isolation it was inside the
+   noise on `gen` and made `real` worse. It is kept because training otherwise sees 8 given-name
+   syllables, which the data card names as the largest gap in the dataset — a judgement call about a
+   documented weakness, not a measured improvement, and flagged as such.
