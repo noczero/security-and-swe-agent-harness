@@ -137,6 +137,26 @@ model; the upstream tag ships 8192. That halved the output budget and contribute
 `finish_reason=length` cutoffs that ended the run. The result is discarded rather than reported —
 it stands only as a pipeline proof and a source of failure-mode evidence.
 
+**Two of the four components were inert during the scored runs.** The replace tool never performed
+an edit, and post-edit syntax validation never fired at all — both for the same reason, and both
+discovered only after the numbers were reported. **The measured +1 therefore comes from loop
+detection and verifier-gated submission alone.**
+
+The syntax probe called `subprocess.run(..., capture_output=True)`, which is Python 3.7+. Testbeds
+pin 3.6, so the call raised `TypeError`, a broad `except` swallowed it, and the probe printed
+nothing — indistinguishable from "found nothing". It read as clean on every instance, including ones
+whose files it should have flagged.
+
+The root cause is one mistake repeated four times: **verifying in a shell the agent does not use.**
+The container's default `python3` is 3.11; the agent's, via `BASH_ENV`, is 3.6. Every check I called
+"verified in a real container" ran in the wrong one.
+
+The structural fix is to make that class of failure loud: every probe now prints a `__PROBE_OK__`
+sentinel on completion, and its **absence** is recorded as a broken probe rather than read as a
+clean result. The test doubles were updated to model a *completed* probe, and the new guard
+immediately caught that the old fixtures did not — which is exactly the signal that was missing
+before.
+
 **The structured replace tool has been the least reliable thing I built, and it is worth saying so
 plainly.** It shipped three separate environment bugs, and in the two harness runs completed so far
 it has never once performed a successful edit:

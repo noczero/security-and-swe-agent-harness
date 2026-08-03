@@ -58,6 +58,13 @@ So **the measured +1 comes from loop detection and verifier-gated submission.** 
 rather than left implicit, because "four components, +1 lift" would imply a contribution the
 evidence does not support.
 
+Worse, it was later found that **post-edit syntax validation was also inert** during those runs: its
+container probe used a Python 3.7+ API while the testbeds pin 3.6, so it failed silently and read as
+"nothing wrong" every time. Two of four components contributed nothing to the reported number. Both
+are fixed and re-verified in the agent's real environment, and every probe now prints a completion
+sentinel so a broken check can no longer masquerade as a passing one — but the reported +1 above was
+produced without them.
+
 ### Contamination
 
 **0 of 8 instances show signs of memorisation**, so the +1 is not attributable to recall.
