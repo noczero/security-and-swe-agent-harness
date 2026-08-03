@@ -1,0 +1,19 @@
+device: train=mps eval=cpu  seed=0
+training scaffolds: (0, 1, 2, 3, 4, 5)
+corpora: skipped (--corpus-limit 0)
+split train: 10000 examples
+split dev: 460 examples
+split gen: 920 examples
+split switched: 400 examples
+split test: 920 examples
+leakage check: GEN shares 0 entity surfaces with the synthetic training data (DEV shares 124, by design)
+
+evaluation only — loading models/pii-xlmr, not training
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 9764.47it/s]
+
+dev       micro-F1 0.8666  macro-F1 0.8279  (436 gold spans, 7.4 ms/sentence)
+gen       micro-F1 0.8126  macro-F1 0.8180  (874 gold spans, 6.1 ms/sentence)
+switched  micro-F1 0.7202  macro-F1 0.8229  (800 gold spans, 6.4 ms/sentence)
+
+wrote results/pii-experiments/rescored-ORIGINAL/metrics.json and results/pii-experiments/rescored-ORIGINAL/REPORT.md
+total wall clock 0.2 min, peak process RSS 1.16 GB

@@ -202,6 +202,27 @@ def main() -> None:
         if not args.weights.exists():
             raise SystemExit(f"--eval-only needs trained weights; nothing at {args.weights}")
         log(f"\nevaluation only — loading {rel(args.weights)}, not training")
+        # REAL is a quarantined slice of whatever corpus list was handed to
+        # quarantine(), and the slices at different --corpus-limit values are NOT
+        # nested. Scoring a model against a REAL built at a different limit put
+        # 83% of that set inside the model's own training data and inflated its
+        # score by 0.13. Refuse rather than repeat it.
+        recorded = args.weights / "training_config.json"
+        if not recorded.exists() and args.corpus_limit > 0:
+            log("  WARNING: these weights carry no training_config.json, so the corpus-limit they "
+                "were trained with is unknown. If it differs from this run's, REAL contains rows "
+                "the model trained on and its score is meaningless. Pass --corpus-limit 0 to skip "
+                "REAL unless you know the limits match.")
+        if recorded.exists() and args.corpus_limit > 0:
+            trained_with = json.loads(recorded.read_text()).get("corpus_limit")
+            if trained_with is not None and trained_with != args.corpus_limit:
+                raise SystemExit(
+                    f"these weights were trained with --corpus-limit {trained_with}, but this "
+                    f"evaluation builds REAL with --corpus-limit {args.corpus_limit}. The two "
+                    "quarantines are not nested, so REAL would contain rows the model trained "
+                    f"on. Re-run with --corpus-limit {trained_with}, or --corpus-limit 0 to skip "
+                    "REAL entirely."
+                )
         model, tokenizer = pii_model.load_trained(args.weights, device=args.eval_device)
         stats = None
     else:
@@ -230,6 +251,18 @@ def main() -> None:
 
         args.weights.mkdir(parents=True, exist_ok=True)
         pii_model.save(model, tokenizer, args.weights)
+        # Recorded beside the weights so a later --eval-only run can tell whether
+        # its REAL split is one this model was trained on. See the guard below.
+        (args.weights / "training_config.json").write_text(json.dumps({
+            "corpus_limit": args.corpus_limit,
+            "seed": args.seed,
+            "train_scaffolds": list(train_scaffolds),
+            "train_distractors": args.train_distractors,
+            "train_text_distractors": args.train_text_distractors,
+            "widen_train_names": args.widen_train_names,
+            "corpus_repeat": args.corpus_repeat,
+            "label": args.label,
+        }, indent=2))
         log(f"weights saved to {rel(args.weights)}")
 
     model = model.to(args.eval_device)
