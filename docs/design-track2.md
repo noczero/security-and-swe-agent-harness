@@ -298,6 +298,35 @@ sets verified by fingerprint:
 | **E** + real text ×3 | 0.9622 | 0.9381 | 0.7015 |
 | **F** + prose negatives | 0.9286 | 0.7713 | **0.7076** |
 | **G** real text ×6 | **0.9687** | **0.9745** | 0.7029 |
+| **G again**, identical seed | 0.9863 | 0.9379 | **0.7246** |
+
+### Read the last row first
+
+That is G re-run with an identical configuration and an identical seed. Training on MPS is not
+reproducible, so the difference between those two rows is pure backend non-determinism: **0.018 on
+GEN, 0.037 on SWITCHED, 0.022 on REAL.**
+
+That noise floor is larger than most of the improvements in the table. Against it, only two changes
+survive:
+
+| change | GEN | SWITCHED | real? |
+| --- | ---: | ---: | --- |
+| A → B, widened sentence frames | +0.076 | +0.222 | **yes**, several times the spread |
+| B → C, negatives | +0.052 | +0.092 | **yes** |
+| C → D → E → G | +0.011, +0.015, +0.007 | — | **no**, all inside the spread |
+| C → F, prose negatives | −0.022 | −0.166 | yes, a regression |
+
+**And REAL never moved.** C and D are genuine regressions; everything after them recovers to
+0.70–0.72 against a starting configuration of 0.6873 — a net gain at or barely beyond the noise
+floor. The whole optimisation bought **GEN +0.13 and SWITCHED +0.31 on our own generator, and
+nothing demonstrable on real text.**
+
+That is the dev-to-gen finding one level up: improving a synthetic generator mostly buys
+performance on that synthetic generator. REAL is the only signal here about actual prose, it covers
+two of seven types, and it stayed put.
+
+The error bar itself comes from **one pair of runs** — enough to show that differences of 0.01
+cannot be resolved, not enough to be a confidence interval.
 
 Three findings are worth more than the numbers.
 
