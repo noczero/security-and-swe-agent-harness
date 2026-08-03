@@ -1,0 +1,42 @@
+{
+  "django__django-11790": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11790",
+    "model_patch": "diff --git a/django/contrib/auth/forms.py b/django/contrib/auth/forms.py\nindex a0cfed0995..48c3f97db7 100644\n--- a/django/contrib/auth/forms.py\n+++ b/django/contrib/auth/forms.py\n@@ -66,6 +66,7 @@ class UsernameField(forms.CharField):\n             **super().widget_attrs(widget),\n             'autocapitalize': 'none',\n             'autocomplete': 'username',\n+            'maxlength': 100,\n         }\n \n \n"
+  },
+  "django__django-11848": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11848",
+    "model_patch": ""
+  },
+  "django__django-11880": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11880",
+    "model_patch": "diff --git a/django/forms/fields.py b/django/forms/fields.py\nindex 03cd8af8d7..4cc3133ca0 100644\n--- a/django/forms/fields.py\n+++ b/django/forms/fields.py\n@@ -200,6 +200,7 @@ class Field:\n         memo[id(self)] = result\n         result.widget = copy.deepcopy(self.widget, memo)\n         result.validators = self.validators[:]\n+        result.error_messages = copy.deepcopy(self.error_messages, memo)\n         return result\n \n \n"
+  },
+  "django__django-12262": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-12262",
+    "model_patch": ""
+  },
+  "django__django-12708": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-12708",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": "diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py\nindex 15f0d66e2..7b7f121d6 100644\n--- a/sphinx/util/inspect.py\n+++ b/sphinx/util/inspect.py\n@@ -521,7 +521,7 @@ def signature_from_str(signature: str) -> inspect.Signature:\n     params = []\n \n     if hasattr(args, \"posonlyargs\"):\n-        for arg in args.posonlyargs:  # type: ignore\n+        for i, arg in enumerate(args.posonlyargs):  # type: ignore\n             annotation = ast_unparse(arg.annotation) or Parameter.empty\n             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,\n                                     annotation=annotation))\n"
+  },
+  "sphinx-doc__sphinx-8035": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-8035",
+    "model_patch": "diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py\nindex 8c3509c3b..b984bd4ff 100644\n--- a/sphinx/ext/autodoc/__init__.py\n+++ b/sphinx/ext/autodoc/__init__.py\n@@ -859,7 +859,7 @@ class ModuleDocumenter(Documenter):\n         'show-inheritance': bool_option, 'synopsis': identity,\n         'platform': identity, 'deprecated': bool_option,\n         'member-order': member_order_option, 'exclude-members': members_set_option,\n-        'private-members': bool_option, 'special-members': members_option,\n+        'private-members': members_option, 'special-members': members_option,\n         'imported-members': bool_option, 'ignore-module-all': bool_option\n     }  # type: Dict[str, Callable]\n \n@@ -1279,7 +1279,7 @@ class ClassDocumenter(DocstringSignatureMixin, ModuleLevelDocumenter):  # type:\n         'noindex': bool_option, 'inherited-members': inherited_members_option,\n         'show-inheritance': bool_option, 'member-order': member_order_option,\n         'exclude-members': members_set_option,\n-        'private-members': bool_option, 'special-members': members_option,\n+        'private-members': members_option, 'special-members': members_option,\n     }  # type: Dict[str, Callable]\n \n     _signature_class = None  # type: Any\n"
+  },
+  "sphinx-doc__sphinx-9698": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-9698",
+    "model_patch": "diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py\nindex cd02eaad5..1a3bd60c7 100644\n--- a/sphinx/domains/python.py\n+++ b/sphinx/domains/python.py\n@@ -796,7 +796,7 @@ class PyMethod(PyObject):\n         if 'classmethod' in self.options:\n             return _('%s() (%s class method)') % (methname, clsname)\n         elif 'property' in self.options:\n-            return _('%s() (%s property)') % (methname, clsname)\n+            return _('%s (%s property)') % (methname, clsname)\n         elif 'staticmethod' in self.options:\n             return _('%s() (%s static method)') % (methname, clsname)\n         else:\n"
+  }
+}

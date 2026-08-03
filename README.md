@@ -17,16 +17,18 @@ Tracks 1 and 2 were not attempted — see [the design doc](docs/design-track3.md
 Same model, decoding, seed, instance set and LLM-call budget in both runs; only the agent class
 differs. Per-instance table: [`results/LIFT.md`](results/LIFT.md).
 
-The gained instance is `django__django-11880` — the one whose failure the harness was designed
-from. Its trajectory shows the mechanism: loop detection fired twice, command diversity rose from
-the baseline's 16-of-40 distinct to 31-of-38, and the gate submitted a correctly indented patch.
+The gained instance is `django__django-11880` — the one whose failure the harness was designed from.
+Its trajectory names the mechanism precisely: **the submission gate won it.** The run ends
+`Submitted` at exactly 38 of 40 calls, which is the gate's trigger point, with a correctly indented
+patch matching the gold fix. The baseline reached the same fix and threw it away by never running
+`git diff`. Loop detection was not needed here — 34 of 36 commands were distinct.
 
 **Read the mechanism numbers alongside the score**, because they say more than +1 does:
 
 | | reference agent | harness |
 | --- | ---: | ---: |
 | Submitted a patch | 1/8 | **5/8** |
-| Redundant commands | 25% | **10%** |
+| Redundant commands | 69/280 (25%) | **41/297 (14%)** |
 | Resolved | 1/8 | **2/8** |
 
 Submissions rose from 1 to 5 while resolutions rose from 1 to 2 — so **three patches were submitted
@@ -35,12 +37,26 @@ patch is correct, because it deliberately never runs the graded tests. The bottl
 "the agent never submits" to "the agent cannot tell a working fix from a plausible one." That is the
 most useful thing this run says, and the [design doc](docs/design-track3.md) treats it as such.
 
-> **A second harness run is in progress.** The structured replace tool was inert during the run
-> above — it crashed on every call under the testbed's Python 3.6 — so those numbers reflect *three*
-> working components. The tool is fixed and re-verified in the agent's real environment; the re-run
-> measures all four. The first run is preserved at `results/harness-v1-broken-replace-tool/` and its
-> result is reported here rather than discarded, because "three components achieved this" is a
-> genuine measurement. This section is updated when the re-run completes, whichever way it lands.
+### The fourth component contributed nothing, and that is the reported result
+
+The structured replace tool took three attempts to work at all in a real testbed (see the
+[design doc](docs/design-track3.md)). Once it worked, the run was repeated. The outcome:
+
+| | replace tool inert | replace tool working |
+| --- | ---: | ---: |
+| Resolved | 2/8 | **2/8** |
+| Submitted | 5/8 | **5/8** |
+| Lift | +1 | **+1** |
+
+**Identical.** And the reason is visible in the trajectories: across the whole run the model invoked
+`hreplace` 17 times, of which **3 succeeded and 14 failed — every failure because the model omitted
+the `<<<OLD`/`<<<NEW`/`<<<END` markers.** The tool does exactly what it was built to do; the model
+cannot reliably drive the interface I designed for it. It spent 17 calls of a 40-call budget to make
+3 edits, and moved the score not at all.
+
+So **the measured +1 comes from loop detection and verifier-gated submission.** That is stated here
+rather than left implicit, because "four components, +1 lift" would imply a contribution the
+evidence does not support.
 
 ## Reproduce
 
@@ -89,7 +105,9 @@ steps, and never submitted. Four components, each targeting an observed failure:
 3. **Verifier-gated submission** — reserves budget, produces the diff itself, refuses an empty or
    unparseable patch, then submits.
 4. **Structured replace tool** — exact-match edits with indentation preserved, failing loudly on
-   missing or ambiguous targets, so the agent need not hand-write `sed`.
+   missing or ambiguous targets. **Measured contribution: none** — the model produced its required
+   format correctly only 3 times in 17 attempts. Kept in the repo and reported as a negative result
+   rather than quietly removed.
 
 The harness runs through mini-swe-agent's **unmodified** SWE-bench runner with exactly one symbol
 swapped — the agent class. Everything else, including the model layer, is byte-identical between
@@ -127,4 +145,7 @@ on every call. Verifying next to the real environment is not verifying it.
 ## Documents
 
 - [Design doc](docs/design-track3.md) — what was built, trade-offs, what did not work, next steps
-- Decision history lives in this repo's GitHub issues, including two corrections to my own analysis
+- Decision history lives in this repo's GitHub issues, including every correction to my own
+  analysis: a KV-cache estimate wrong by 4x, a discarded baseline caused by my own misconfiguration,
+  two discarded harness runs, and a verification method that passed while the thing it verified was
+  broken.
