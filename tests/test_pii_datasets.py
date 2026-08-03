@@ -7,9 +7,16 @@ promise; with it, a GEN score cannot come from memorisation.
 
 import pytest
 
-from pii.datasets import HELDOUT_SCAFFOLDS, TRAIN_SCAFFOLDS, build, leakage_report, support
-from pii.schema import bio_to_spans, presplit, spans_to_bio
-from pii.synth import SCAFFOLDS, Pools, Synthesiser
+from pii.datasets import (
+    HELDOUT_SCAFFOLDS,
+    TRAIN_SCAFFOLDS,
+    build,
+    leakage_report,
+    support,
+    training_examples,
+)
+from pii.schema import Span, bio_to_spans, presplit, spans_to_bio
+from pii.synth import SCAFFOLDS, Example, Pools, Synthesiser
 
 
 @pytest.fixture(scope="module")
@@ -39,19 +46,55 @@ class TestSeparation:
             assert not (set(getattr(train, field)) & set(getattr(held, field)))
 
 
+class TestCorpusSourceIsTrackedSeparately:
+    """A collision with a real name is not a collision with our generator.
+
+    Korean given names come from a small inventory, so a synthesised 한지은 can
+    coincide with a real one in KLUE-NER. The first full run hit exactly this.
+    Pooling the two sources would either abort the run over a non-problem or —
+    worse — invite deleting the common names from GEN, biasing it.
+    """
+
+    @staticmethod
+    def _with_corpus_row(surface: str):
+        text = f"{surface} 님이 확인했습니다"
+        row = Example(text=text, spans=[Span(0, len(surface), "PER")], bucket="ko")
+        return build(n_train=400, n_dev=50, n_gen=100, n_switched=50, seed=0, corpus_rows=[row] * 10)
+
+    def test_a_name_shared_with_the_corpus_is_reported_not_charged_to_the_generator(self):
+        plain = build(n_train=400, n_dev=50, n_gen=100, n_switched=50, seed=0)
+        surface = next(
+            s.text_from(e.text) for e in plain["gen"].examples for s in e.spans if s.label == "PER"
+        )
+        report = leakage_report(self._with_corpus_row(surface))
+        assert report["gen"] == [], "the generator partition claim must stay exact"
+        assert surface in report["gen_vs_corpus"], "the coincidence must still be visible"
+
+    def test_corpus_rows_are_trained_on_but_kept_out_of_the_generator_split(self):
+        splits = self._with_corpus_row("홍길동")
+        assert "train_corpus" in splits
+        assert len(training_examples(splits)) == len(splits["train"]) + len(splits["train_corpus"])
+
+    def test_training_examples_works_without_corpora(self):
+        splits = build(n_train=50, n_dev=10, n_gen=10, n_switched=10, seed=0)
+        assert training_examples(splits) == splits["train"].examples
+
+    def test_real_carries_the_manifest_as_data(self):
+        """Prose cannot be checked; the held-out indices have to be on disk."""
+        splits = self._with_corpus_row("홍길동")
+        assert splits["real"].manifest["n_total"] == 10
+        assert len(splits["real"].manifest["held_out_indices"]) == len(splits["real"])
+
+
 class TestIntegrity:
     def test_every_split_round_trips(self, splits):
         for name, split in splits.items():
-            if name == "_manifest":
-                continue
             for example in split.examples[:150]:
                 units = presplit(example.text)
                 assert bio_to_spans(units, spans_to_bio(units, example.spans)) == example.spans, name
 
     def test_every_gold_span_slices_to_its_entity(self, splits):
         for name, split in splits.items():
-            if name == "_manifest":
-                continue
             for example in split.examples[:150]:
                 for span in example.spans:
                     assert example.text[span.start : span.end].strip(), name

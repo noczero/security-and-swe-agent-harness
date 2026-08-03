@@ -33,6 +33,9 @@ class Split:
     examples: list
     optimistic: bool = False
     note: str = ""
+    # Only REAL carries one: the record of which corpus rows were held out, kept
+    # as data rather than prose so the exclusion can be checked on disk.
+    manifest: dict | None = None
 
     def __len__(self) -> int:
         return len(self.examples)
@@ -80,33 +83,61 @@ def build(
 
     if corpus_rows is not None:
         corpus_train, corpus_held, manifest = quarantine(corpus_rows, holdout=0.2, seed=seed)
-        splits["train"].examples.extend(corpus_train)
+        # Kept as its own split rather than merged into `train`, so leakage can be
+        # attributed to a source. Overlap with our generator and overlap with real
+        # corpus text mean entirely different things; pooling them hides that.
+        splits["train_corpus"] = Split(
+            "train_corpus",
+            corpus_train,
+            note="Public corpus rows used for training; the held-out remainder is REAL.",
+        )
         splits["real"] = Split(
             "real",
             corpus_held,
             note=f"Public corpus rows quarantined from training; manifest records {manifest['n_held_out']} held-out indices.",
+            manifest=manifest,
         )
-        splits["_manifest"] = Split("_manifest", [], note=str(manifest))
 
     return splits
 
 
-def leakage_report(splits: dict[str, Split]) -> dict:
-    """Entity surfaces shared between train and each evaluation split.
+def training_examples(splits: dict[str, Split]) -> list:
+    """Everything the model trains on: our generator plus the corpus rows."""
+    corpus = splits["train_corpus"].examples if "train_corpus" in splits else []
+    return splits["train"].examples + corpus
 
-    An empty intersection for GEN is the claim the protocol makes; this is what
-    turns it from a promise into a check.
+
+def leakage_report(splits: dict[str, Split]) -> dict:
+    """Entity surfaces each evaluation split shares with training, by source.
+
+    The two sources are kept apart because they mean opposite things.
+
+    Overlap with **our generator** would break the pool partition and make a GEN
+    score meaningless. It must be zero, and asserting it is the check that turns
+    "held-out generators" from a promise into a fact — it has already caught one
+    real leak.
+
+    Overlap with the **public corpus rows** is a fact about names, not a defect.
+    Korean given names are drawn from a small inventory, so a synthesised 한지은
+    can coincide with a real one that happens to appear in KLUE-NER. Suppressing
+    that would mean editing the evaluation set to remove exactly the most common
+    names, which biases it. So it is measured and reported instead.
     """
 
     def surfaces(split: Split) -> set[str]:
         return {s.text_from(e.text) for e in split.examples for s in e.spans}
 
-    train = surfaces(splits["train"])
-    return {
-        name: sorted(train & surfaces(split))
-        for name, split in splits.items()
-        if name not in ("train", "_manifest")
-    }
+    synthetic = surfaces(splits["train"])
+    corpus = surfaces(splits["train_corpus"]) if "train_corpus" in splits else set()
+
+    report: dict = {}
+    for name, split in splits.items():
+        if name in ("train", "train_corpus"):
+            continue
+        report[name] = sorted(synthetic & surfaces(split))
+        if corpus:
+            report[f"{name}_vs_corpus"] = sorted(corpus & surfaces(split))
+    return report
 
 
 def support(splits: dict[str, Split]) -> dict[str, dict[str, dict[str, int]]]:
@@ -116,8 +147,6 @@ def support(splits: dict[str, Split]) -> dict[str, dict[str, dict[str, int]]]:
     """
     out: dict = {}
     for name, split in splits.items():
-        if name == "_manifest":
-            continue
         buckets: dict = {}
         for example in split.examples:
             bucket = buckets.setdefault(example.bucket, {})

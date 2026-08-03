@@ -104,28 +104,53 @@ def _key(span: Span) -> tuple[int, int, str]:
     return (span.start, span.end, span.label)
 
 
-def _count_hits(gold: list[Span], predicted: list[Span]) -> Counter:
+def _count_hits(gold: list[Span], predicted: list[Span], match: str = "exact") -> Counter:
     """Hits per type, matching repeated entities per occurrence.
 
     Multiset intersection rather than set intersection: two occurrences of the
     same name are two spans, so finding one of them is 50% recall, not 100%.
+
+    `match="overlap"` relaxes the requirement to *any* character overlap of the
+    same type, one prediction to one gold. It exists to score the off-the-shelf
+    baseline fairly: that model can only emit word-level spans, so exact-only
+    would measure an architectural limit and call it quality. The strict-versus-
+    relaxed gap is the evidence, so both are reported and neither alone is.
     """
-    matched = Counter(_key(s) for s in gold) & Counter(_key(s) for s in predicted)
+    if match == "exact":
+        matched = Counter(_key(s) for s in gold) & Counter(_key(s) for s in predicted)
+        hits = Counter()
+        for (_, _, label), count in matched.items():
+            hits[label] += count
+        return hits
+
+    if match != "overlap":
+        raise ValueError(f"match must be 'exact' or 'overlap', got {match!r}")
+
     hits = Counter()
-    for (_, _, label), count in matched.items():
-        hits[label] += count
+    taken: set[int] = set()
+    for g in gold:
+        for index, p in enumerate(predicted):
+            if index in taken or p.label != g.label:
+                continue
+            if p.start < g.end and g.start < p.end:
+                taken.add(index)
+                hits[g.label] += 1
+                break
     return hits
 
 
-def score(examples: list[Example]) -> Report:
+def score(examples: list[Example], match: str = "exact") -> Report:
     """Score predictions against gold, per type and per language bucket."""
+    if match not in ("exact", "overlap"):
+        raise ValueError(f"match must be 'exact' or 'overlap', got {match!r}")
+
     report = Report()
     report.by_type = {t: Score() for t in ENTITY_TYPES}
     report.by_bucket = {b: Score() for b in BUCKETS}
     report.by_bucket_type = {(b, t): Score() for b in BUCKETS for t in ENTITY_TYPES}
 
     for example in examples:
-        hits = _count_hits(example.gold, example.predicted)
+        hits = _count_hits(example.gold, example.predicted, match)
         gold_counts = Counter(s.label for s in example.gold)
         pred_counts = Counter(s.label for s in example.predicted)
 
@@ -143,6 +168,22 @@ def score(examples: list[Example]) -> Report:
             target.predicted += len(example.predicted)
 
     return report
+
+
+def as_dict(report: Report) -> dict:
+    """The whole report as JSON-serialisable primitives."""
+    return {
+        "micro_f1": round(report.micro_f1, 4),
+        "macro_f1": round(report.macro_f1, 4),
+        "overall": report.overall.as_dict(),
+        "by_type": {t: s.as_dict() for t, s in report.by_type.items() if s.gold or s.predicted},
+        "by_bucket": {b: s.as_dict() for b, s in report.by_bucket.items() if s.gold or s.predicted},
+        "by_bucket_type": {
+            f"{b}/{t}": s.as_dict()
+            for (b, t), s in report.by_bucket_type.items()
+            if s.gold or s.predicted
+        },
+    }
 
 
 def render(report: Report, title: str = "results") -> str:
@@ -173,5 +214,63 @@ def render(report: Report, title: str = "results") -> str:
                 f"| {bucket} | {entity} | {s.precision:.3f} | {s.recall:.3f} | "
                 f"{s.f1:.3f} | {s.gold}{flag} |"
             )
+    lines += ["", f"⚠︎ fewer than {LOW_CONFIDENCE_SUPPORT} gold instances — rate is not reliable."]
+    return "\n".join(lines)
+
+
+def render_comparison(reports: dict[str, Report], title: str = "side by side") -> str:
+    """Every evaluation set in one table, so a gap between them cannot be buried.
+
+    This exists for the DEV-to-GEN difference specifically. DEV shares entity
+    pools and sentence scaffolds with training; GEN shares neither. Printing
+    them apart would let a memorisation score read as a skill score.
+    """
+    names = list(reports)
+    lines = [
+        f"### {title}",
+        "",
+        "| set | micro-F1 | macro-F1 | P | R | gold spans |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name in names:
+        report = reports[name]
+        lines.append(
+            f"| **{name}** | **{report.micro_f1:.4f}** | {report.macro_f1:.4f} | "
+            f"{report.overall.precision:.3f} | {report.overall.recall:.3f} | {report.overall.gold} |"
+        )
+
+    lines += ["", "F1 per entity type, per set (support in brackets):", ""]
+    lines.append("| entity | " + " | ".join(names) + " |")
+    lines.append("| --- | " + " | ".join("---:" for _ in names) + " |")
+    for entity in ENTITY_TYPES:
+        cells = []
+        seen = False
+        for name in names:
+            s = reports[name].by_type[entity]
+            if not s.gold and not s.predicted:
+                cells.append("—")
+                continue
+            seen = True
+            flag = "⚠︎" if s.low_confidence else ""
+            cells.append(f"{s.f1:.3f} ({s.gold}){flag}")
+        if seen:
+            lines.append(f"| {entity} | " + " | ".join(cells) + " |")
+
+    lines += ["", "F1 per language bucket, per set:", ""]
+    lines.append("| bucket | " + " | ".join(names) + " |")
+    lines.append("| --- | " + " | ".join("---:" for _ in names) + " |")
+    for bucket in BUCKETS:
+        cells = []
+        seen = False
+        for name in names:
+            s = reports[name].by_bucket[bucket]
+            if not s.gold and not s.predicted:
+                cells.append("—")
+                continue
+            seen = True
+            cells.append(f"{s.f1:.3f} ({s.gold})")
+        if seen:
+            lines.append(f"| {bucket} | " + " | ".join(cells) + " |")
+
     lines += ["", f"⚠︎ fewer than {LOW_CONFIDENCE_SUPPORT} gold instances — rate is not reliable."]
     return "\n".join(lines)

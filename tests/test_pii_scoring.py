@@ -8,7 +8,7 @@ off-by-one is a miss, because that is the rule the hidden evaluation applies.
 import pytest
 
 from pii.schema import Span
-from pii.scoring import LOW_CONFIDENCE_SUPPORT, Example, render, score
+from pii.scoring import LOW_CONFIDENCE_SUPPORT, Example, as_dict, render, render_comparison, score
 
 
 def ex(gold, predicted, bucket="en"):
@@ -134,9 +134,62 @@ class TestDegenerateInputs:
         assert report.micro_f1 == 0.0
 
 
+class TestRelaxedMatching:
+    """`match="overlap"` exists so the off-the-shelf baseline is not a strawman.
+
+    That model can only emit word-level spans, so exact-only scoring measures an
+    architectural limit rather than model quality. The gap between the two modes
+    is the evidence, so both get reported.
+    """
+
+    def test_the_particle_overrun_that_misses_exactly_hits_under_overlap(self):
+        example = ex([Span(0, 3, "PER")], [Span(0, 4, "PER")])
+        assert score([example]).overall.hits == 0
+        assert score([example], match="overlap").overall.hits == 1
+
+    def test_overlap_still_requires_the_right_type(self):
+        example = ex([Span(0, 3, "PER")], [Span(0, 4, "ORG")])
+        assert score([example], match="overlap").overall.hits == 0
+
+    def test_disjoint_spans_do_not_overlap(self):
+        example = ex([Span(0, 3, "PER")], [Span(5, 9, "PER")])
+        assert score([example], match="overlap").overall.hits == 0
+
+    def test_touching_spans_do_not_overlap(self):
+        """`[0,3)` and `[3,6)` share no character, so they must not match."""
+        example = ex([Span(0, 3, "PER")], [Span(3, 6, "PER")])
+        assert score([example], match="overlap").overall.hits == 0
+
+    def test_matching_is_one_to_one_so_spraying_predictions_costs_precision(self):
+        example = ex([Span(0, 10, "PER")], [Span(0, 4, "PER"), Span(5, 9, "PER")])
+        report = score([example], match="overlap")
+        assert report.overall.hits == 1
+        assert report.overall.recall == 1.0
+        assert report.overall.precision == 0.5
+
+    def test_an_unknown_mode_is_rejected_rather_than_silently_exact(self):
+        with pytest.raises(ValueError, match="match must be"):
+            score([ex([], [])], match="fuzzy")
+
+
 class TestRender:
     def test_table_shows_support_and_flags_thin_rows(self):
         text = render(score([ex([Span(0, 3, "PER")], [Span(0, 3, "PER")])]), title="t")
         assert "micro-F1" in text and "macro-F1" in text
         assert "PER" in text
         assert "⚠︎" in text, "a 1-instance row must carry its caveat"
+
+    def test_comparison_puts_every_set_in_one_table(self):
+        """The DEV-to-GEN gap has to be visible without cross-referencing."""
+        good = score([ex([Span(0, 3, "PER")], [Span(0, 3, "PER")])])
+        bad = score([ex([Span(0, 3, "PER")], [])])
+        text = render_comparison({"dev": good, "gen": bad})
+        assert "dev" in text and "gen" in text
+        assert "1.0000" in text and "0.0000" in text
+
+    def test_as_dict_is_json_serialisable_and_keeps_support(self):
+        import json
+
+        payload = as_dict(score([ex([Span(0, 3, "PER")], [Span(0, 3, "PER")])]))
+        assert json.loads(json.dumps(payload))["by_type"]["PER"]["support"] == 1
+        assert "CARD" not in payload["by_type"], "types with no data must not pad the report"
