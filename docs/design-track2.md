@@ -281,6 +281,44 @@ the shipped artifact behaves deterministically even though the process that prod
 Fixing this properly means training on CPU (far slower) or quoting a mean over several seeds.
 Neither was done here, and single-run numbers with no confidence interval are a real limitation.
 
+## Optimisation: what moved the number, and what did not
+
+Full write-up: [`results/pii-experiments/OPTIMISATION.md`](../results/pii-experiments/OPTIMISATION.md).
+Auto-generated per-type tables: [`COMPARISON.md`](../results/pii-experiments/COMPARISON.md).
+
+Seven configurations, each one change from its predecessor, all scored on **identical** evaluation
+sets verified by fingerprint:
+
+| | gen | switched | real |
+| --- | ---: | ---: | ---: |
+| **A** shipped frames (control) | 0.8227 | 0.6230 | 0.6873 |
+| **B** + widened sentence frames | 0.8988 | 0.8451 | 0.6927 |
+| **C** + numeric negatives | 0.9511 | 0.9370 | 0.6272 |
+| **D** + widened Korean name pools | 0.9471 | **0.9687** | 0.5953 |
+| **E** + real text ×3 | 0.9622 | 0.9381 | 0.7015 |
+| **F** + prose negatives | 0.9286 | 0.7713 | **0.7076** |
+| **G** real text ×6 | **0.9687** | **0.9745** | 0.7029 |
+
+Three findings are worth more than the numbers.
+
+**Being shown what is *not* an identifier beat being shown more identifiers.** The diagnosis was
+cue-word dependence, so the obvious fix was more frames — including frames with no type cue at all,
+shared verbatim across RRN, PHONE and CARD so only the value's structure could assign a label. That
+did nothing for RRN: 0.453 → 0.444. Negatives took it to **1.000 precision and 1.000 recall**. The
+widened frames were not wasted — PER 0.734 → 0.891, SWITCHED 0.623 → 0.845 — but the broken type
+needed the opposite kind of example from the one it was missing.
+
+**Synthetic diversity backfires without real text to anchor it.** Widening the Korean name pools
+(training saw only 8 given-name syllables) improved every synthetic set and pushed REAL to 0.5953,
+its worst value anywhere and below the untouched starting configuration. Adding real-text volume
+recovered it to the best value of any run *and* took GEN to its best. The two were never in
+tension; they only looked that way while real text was being diluted.
+
+**One fix was made obsolete by another before it was tested.** Prose negatives were built to fix a
+specific measured failure — the model called 교육 an organisation in 34 held-out sentences. By the
+time they ran, real corpus sentences had already fixed it better. Layered on top they cost 0.034 on
+GEN and 0.166 on SWITCHED. They ship off by default with the negative result recorded.
+
 ## What did not work, and corrections
 
 **The classification head was initialised before the seed was applied.** The determinism probe
@@ -300,6 +338,25 @@ stripped exactly the most common names from the held-out set and biased it in th
 applied right-to-left for a reason that is easy to lose in a refactor: a placeholder is almost never
 the same length as the entity it replaces, so left-to-right invalidates every later span the moment
 the first one lands. Now covered.
+
+**A comparison was silently invalidated by editing the generator mid-queue.** Two configurations
+were queued back to back and the data code was changed between them. The first had already imported
+the old module and evaluated on 800 sentences; the second evaluated on 920. Nothing in either output
+said so, and the two numbers sat side by side looking controlled. `metrics.json` now records a
+sha256 and a count per evaluation split, and the comparison tool **refuses** to build a table unless
+they match.
+
+**A REAL score of 0.8176 was the model reading its own training data.** Re-scoring the originally
+shipped model on the new sets produced a REAL above every experiment and above its own reported
+0.7142. `quarantine()` shuffles whatever list it is handed, so held-out slices taken from
+differently-sized corpus loads are **not nested**: 375 of the 452 REAL rows — **83%** — were in that
+model's training set. The originally reported 0.7142 is unaffected, because that run used one corpus
+size for both training and REAL. Training now records its corpus size beside the weights and
+evaluation refuses on a mismatch.
+
+Neither of those was caught by a test. Both were caught by a number looking too good and being
+checked — which is the argument for reading results sceptically even when they are flattering,
+especially when they are flattering.
 
 ## Known limitations
 
