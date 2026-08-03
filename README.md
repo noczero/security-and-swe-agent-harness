@@ -303,7 +303,7 @@ unchanged from the one Track 3's numbers were measured in.
 uv run --frozen pytest tests/ -q
 ```
 
-**217 tests**, no Docker, no model and no network, running in about twenty seconds.
+**217 tests**, no Docker, no model and no network, running in about fourteen seconds.
 
 For Track 3, every test drives the agent through its public `run()` and asserts on observable
 outcomes, and the fixtures replay the *real* captured failure traces, so each test is tied to an
