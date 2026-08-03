@@ -145,6 +145,8 @@ def main() -> None:
                         help="sentences with numbers but no PII, appended to training")
     parser.add_argument("--widen-train-names", action="store_true",
                         help="add extra Korean surnames/given syllables to the TRAINING pool only")
+    parser.add_argument("--corpus-repeat", type=int, default=1,
+                        help="oversample the corpus training rows; leaves REAL untouched")
     parser.add_argument("--label", default="", help="name for this run, recorded in metrics.json")
     args = parser.parse_args()
 
@@ -171,6 +173,7 @@ def main() -> None:
         train_scaffolds=train_scaffolds,
         train_distractors=args.train_distractors,
         widen_train_names=args.widen_train_names,
+        corpus_repeat=args.corpus_repeat,
     )
     for name, split in splits.items():
         log(f"split {name}: {len(split)} examples")
@@ -281,6 +284,7 @@ def main() -> None:
             "train_scaffolds": list(train_scaffolds),
             "train_distractors": args.train_distractors,
             "widen_train_names": args.widen_train_names,
+            "corpus_repeat": args.corpus_repeat,
             "label": args.label,
             "scored_test": args.score_test,
         },

@@ -1,0 +1,805 @@
+{
+  "config": {
+    "base_model": "FacebookAI/xlm-roberta-base",
+    "max_length": 256,
+    "seed": 0,
+    "train_device": "mps",
+    "eval_device": "cpu",
+    "sizes": {
+      "train": 10000,
+      "dev": 460,
+      "gen": 920,
+      "switched": 400,
+      "test": 920,
+      "train_corpus": 1808,
+      "real": 452
+    },
+    "corpus_limit": 2000,
+    "train_scaffolds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "train_distractors": 0,
+    "widen_train_names": false,
+    "label": "C-widened-plus-negatives-rescored",
+    "scored_test": false
+  },
+  "environment": {
+    "python": "3.12.11",
+    "platform": "macOS-26.5.1-arm64-arm-64bit",
+    "torch": "2.13.0",
+    "transformers": "5.14.1",
+    "uv_lock_sha256": "4496d73eb5bcc9b4"
+  },
+  "eval_fingerprints": {
+    "dev": {
+      "n": 460,
+      "sha256": "a8ede083da593781"
+    },
+    "gen": {
+      "n": 920,
+      "sha256": "1241ade3fafca449"
+    },
+    "switched": {
+      "n": 400,
+      "sha256": "10e715cf17677f2a"
+    },
+    "real": {
+      "n": 452,
+      "sha256": "aae04dcf5185bf4f"
+    }
+  },
+  "training": null,
+  "determinism": {},
+  "evaluation": {
+    "dev": {
+      "micro_f1": 1.0,
+      "macro_f1": 1.0,
+      "overall": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 436,
+        "predicted": 436,
+        "hits": 436,
+        "low_confidence": false
+      },
+      "by_type": {
+        "PER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 139,
+          "predicted": 139,
+          "hits": 139,
+          "low_confidence": false
+        },
+        "RRN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 29,
+          "predicted": 29,
+          "hits": 29,
+          "low_confidence": true
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 27,
+          "predicted": 27,
+          "hits": 27,
+          "low_confidence": true
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 52,
+          "predicted": 52,
+          "hits": 52,
+          "low_confidence": false
+        },
+        "ADDRESS": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 63,
+          "predicted": 63,
+          "hits": 63,
+          "low_confidence": false
+        },
+        "CARD": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 61,
+          "predicted": 61,
+          "hits": 61,
+          "low_confidence": false
+        },
+        "ORG": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 65,
+          "predicted": 65,
+          "hits": 65,
+          "low_confidence": false
+        }
+      },
+      "by_bucket": {
+        "en": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 117,
+          "predicted": 117,
+          "hits": 117,
+          "low_confidence": false
+        },
+        "ko": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 247,
+          "predicted": 247,
+          "hits": 247,
+          "low_confidence": false
+        },
+        "code_switched": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 72,
+          "predicted": 72,
+          "hits": 72,
+          "low_confidence": false
+        }
+      },
+      "by_bucket_type": {
+        "en/PER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 29,
+          "predicted": 29,
+          "hits": 29,
+          "low_confidence": true
+        },
+        "en/EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 29,
+          "predicted": 29,
+          "hits": 29,
+          "low_confidence": true
+        },
+        "en/CARD": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 27,
+          "predicted": 27,
+          "hits": 27,
+          "low_confidence": true
+        },
+        "en/ORG": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 32,
+          "predicted": 32,
+          "hits": 32,
+          "low_confidence": false
+        },
+        "ko/PER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 61,
+          "predicted": 61,
+          "hits": 61,
+          "low_confidence": false
+        },
+        "ko/RRN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 29,
+          "predicted": 29,
+          "hits": 29,
+          "low_confidence": true
+        },
+        "ko/PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 27,
+          "predicted": 27,
+          "hits": 27,
+          "low_confidence": true
+        },
+        "ko/ADDRESS": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 63,
+          "predicted": 63,
+          "hits": 63,
+          "low_confidence": false
+        },
+        "ko/CARD": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 34,
+          "predicted": 34,
+          "hits": 34,
+          "low_confidence": false
+        },
+        "ko/ORG": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 33,
+          "predicted": 33,
+          "hits": 33,
+          "low_confidence": false
+        },
+        "code_switched/PER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 49,
+          "predicted": 49,
+          "hits": 49,
+          "low_confidence": false
+        },
+        "code_switched/EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 23,
+          "predicted": 23,
+          "hits": 23,
+          "low_confidence": true
+        }
+      }
+    },
+    "gen": {
+      "micro_f1": 0.9511,
+      "macro_f1": 0.9703,
+      "overall": {
+        "precision": 0.9244,
+        "recall": 0.9794,
+        "f1": 0.9511,
+        "support": 874,
+        "predicted": 926,
+        "hits": 856,
+        "low_confidence": false
+      },
+      "by_type": {
+        "PER": {
+          "precision": 0.8892,
+          "recall": 0.9398,
+          "f1": 0.9138,
+          "support": 299,
+          "predicted": 316,
+          "hits": 281,
+          "low_confidence": false
+        },
+        "RRN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 46,
+          "predicted": 46,
+          "hits": 46,
+          "low_confidence": false
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 55,
+          "predicted": 55,
+          "hits": 55,
+          "low_confidence": false
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 88,
+          "predicted": 88,
+          "hits": 88,
+          "low_confidence": false
+        },
+        "ADDRESS": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 125,
+          "predicted": 125,
+          "hits": 125,
+          "low_confidence": false
+        },
+        "CARD": {
+          "precision": 0.9926,
+          "recall": 1.0,
+          "f1": 0.9963,
+          "support": 134,
+          "predicted": 135,
+          "hits": 134,
+          "low_confidence": false
+        },
+        "ORG": {
+          "precision": 0.7888,
+          "recall": 1.0,
+          "f1": 0.8819,
+          "support": 127,
+          "predicted": 161,
+          "hits": 127,
+          "low_confidence": false
+        }
+      },
+      "by_bucket": {
+        "en": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 235,
+          "predicted": 235,
+          "hits": 235,
+          "low_confidence": false
+        },
+        "ko": {
+          "precision": 0.8854,
+          "recall": 0.9756,
+          "f1": 0.9283,
+          "support": 491,
+          "predicted": 541,
+          "hits": 479,
+          "low_confidence": false
+        },
+        "code_switched": {
+          "precision": 0.9467,
+          "recall": 0.9595,
+          "f1": 0.953,
+          "support": 148,
+          "predicted": 150,
+          "hits": 142,
+          "low_confidence": false
+        }
+      },
+      "by_bucket_type": {
+        "en/PER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 59,
+          "predicted": 59,
+          "hits": 59,
+          "low_confidence": false
+        },
+        "en/EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 54,
+          "predicted": 54,
+          "hits": 54,
+          "low_confidence": false
+        },
+        "en/CARD": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 73,
+          "predicted": 73,
+          "hits": 73,
+          "low_confidence": false
+        },
+        "en/ORG": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 49,
+          "predicted": 49,
+          "hits": 49,
+          "low_confidence": false
+        },
+        "ko/PER": {
+          "precision": 0.8085,
+          "recall": 0.9048,
+          "f1": 0.8539,
+          "support": 126,
+          "predicted": 141,
+          "hits": 114,
+          "low_confidence": false
+        },
+        "ko/RRN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 46,
+          "predicted": 46,
+          "hits": 46,
+          "low_confidence": false
+        },
+        "ko/PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 55,
+          "predicted": 55,
+          "hits": 55,
+          "low_confidence": false
+        },
+        "ko/ADDRESS": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 125,
+          "predicted": 125,
+          "hits": 125,
+          "low_confidence": false
+        },
+        "ko/CARD": {
+          "precision": 0.9839,
+          "recall": 1.0,
+          "f1": 0.9919,
+          "support": 61,
+          "predicted": 62,
+          "hits": 61,
+          "low_confidence": false
+        },
+        "ko/ORG": {
+          "precision": 0.6964,
+          "recall": 1.0,
+          "f1": 0.8211,
+          "support": 78,
+          "predicted": 112,
+          "hits": 78,
+          "low_confidence": false
+        },
+        "code_switched/PER": {
+          "precision": 0.931,
+          "recall": 0.9474,
+          "f1": 0.9391,
+          "support": 114,
+          "predicted": 116,
+          "hits": 108,
+          "low_confidence": false
+        },
+        "code_switched/EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 34,
+          "predicted": 34,
+          "hits": 34,
+          "low_confidence": false
+        }
+      }
+    },
+    "switched": {
+      "micro_f1": 0.937,
+      "macro_f1": 0.9597,
+      "overall": {
+        "precision": 0.9442,
+        "recall": 0.93,
+        "f1": 0.937,
+        "support": 800,
+        "predicted": 788,
+        "hits": 744,
+        "low_confidence": false
+      },
+      "by_type": {
+        "PER": {
+          "precision": 0.9285,
+          "recall": 0.9107,
+          "f1": 0.9195,
+          "support": 627,
+          "predicted": 615,
+          "hits": 571,
+          "low_confidence": false
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 173,
+          "predicted": 173,
+          "hits": 173,
+          "low_confidence": false
+        }
+      },
+      "by_bucket": {
+        "code_switched": {
+          "precision": 0.9442,
+          "recall": 0.93,
+          "f1": 0.937,
+          "support": 800,
+          "predicted": 788,
+          "hits": 744,
+          "low_confidence": false
+        }
+      },
+      "by_bucket_type": {
+        "code_switched/PER": {
+          "precision": 0.9285,
+          "recall": 0.9107,
+          "f1": 0.9195,
+          "support": 627,
+          "predicted": 615,
+          "hits": 571,
+          "low_confidence": false
+        },
+        "code_switched/EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 173,
+          "predicted": 173,
+          "hits": 173,
+          "low_confidence": false
+        }
+      }
+    },
+    "real": {
+      "micro_f1": 0.6272,
+      "macro_f1": 0.616,
+      "overall": {
+        "precision": 0.5647,
+        "recall": 0.7052,
+        "f1": 0.6272,
+        "support": 804,
+        "predicted": 1004,
+        "hits": 567,
+        "low_confidence": false
+      },
+      "by_type": {
+        "PER": {
+          "precision": 0.6774,
+          "recall": 0.7402,
+          "f1": 0.7074,
+          "support": 485,
+          "predicted": 530,
+          "hits": 359,
+          "low_confidence": false
+        },
+        "ORG": {
+          "precision": 0.4388,
+          "recall": 0.652,
+          "f1": 0.5246,
+          "support": 319,
+          "predicted": 474,
+          "hits": 208,
+          "low_confidence": false
+        }
+      },
+      "by_bucket": {
+        "en": {
+          "precision": 0.6233,
+          "recall": 0.7689,
+          "f1": 0.6885,
+          "support": 411,
+          "predicted": 507,
+          "hits": 316,
+          "low_confidence": false
+        },
+        "ko": {
+          "precision": 0.505,
+          "recall": 0.6387,
+          "f1": 0.564,
+          "support": 393,
+          "predicted": 497,
+          "hits": 251,
+          "low_confidence": false
+        }
+      },
+      "by_bucket_type": {
+        "en/PER": {
+          "precision": 0.7908,
+          "recall": 0.8147,
+          "f1": 0.8025,
+          "support": 232,
+          "predicted": 239,
+          "hits": 189,
+          "low_confidence": false
+        },
+        "en/ORG": {
+          "precision": 0.4739,
+          "recall": 0.7095,
+          "f1": 0.5682,
+          "support": 179,
+          "predicted": 268,
+          "hits": 127,
+          "low_confidence": false
+        },
+        "ko/PER": {
+          "precision": 0.5842,
+          "recall": 0.6719,
+          "f1": 0.625,
+          "support": 253,
+          "predicted": 291,
+          "hits": 170,
+          "low_confidence": false
+        },
+        "ko/ORG": {
+          "precision": 0.3932,
+          "recall": 0.5786,
+          "f1": 0.4682,
+          "support": 140,
+          "predicted": 206,
+          "hits": 81,
+          "low_confidence": false
+        }
+      }
+    }
+  },
+  "eval_ms_per_sentence": {
+    "dev": 5.96,
+    "gen": 4.83,
+    "switched": 5.02,
+    "real": 16.97
+  },
+  "support": {
+    "train": {
+      "en": {
+        "PER": 775,
+        "CARD": 772,
+        "EMAIL": 778,
+        "ORG": 769
+      },
+      "ko": {
+        "PER": 1498,
+        "ADDRESS": 1595,
+        "CARD": 785,
+        "RRN": 777,
+        "PHONE": 768,
+        "ORG": 764
+      },
+      "code_switched": {
+        "PER": 1084,
+        "EMAIL": 354
+      }
+    },
+    "dev": {
+      "ko": {
+        "PHONE": 27,
+        "CARD": 34,
+        "ADDRESS": 63,
+        "ORG": 33,
+        "PER": 61,
+        "RRN": 29
+      },
+      "code_switched": {
+        "PER": 49,
+        "EMAIL": 23
+      },
+      "en": {
+        "EMAIL": 29,
+        "ORG": 32,
+        "CARD": 27,
+        "PER": 29
+      }
+    },
+    "gen": {
+      "ko": {
+        "PER": 126,
+        "ORG": 78,
+        "ADDRESS": 125,
+        "CARD": 61,
+        "PHONE": 55,
+        "RRN": 46
+      },
+      "en": {
+        "CARD": 73,
+        "EMAIL": 54,
+        "PER": 59,
+        "ORG": 49
+      },
+      "code_switched": {
+        "PER": 114,
+        "EMAIL": 34
+      }
+    },
+    "switched": {
+      "code_switched": {
+        "PER": 627,
+        "EMAIL": 173
+      }
+    },
+    "test": {
+      "ko": {
+        "ADDRESS": 122,
+        "PHONE": 66,
+        "ORG": 60,
+        "PER": 119,
+        "CARD": 66,
+        "RRN": 57
+      },
+      "en": {
+        "PER": 66,
+        "CARD": 56,
+        "ORG": 65,
+        "EMAIL": 57
+      },
+      "code_switched": {
+        "PER": 99,
+        "EMAIL": 33
+      }
+    },
+    "train_corpus": {
+      "ko": {
+        "ORG": 639,
+        "PER": 1056
+      },
+      "en": {
+        "PER": 838,
+        "ORG": 767
+      }
+    },
+    "real": {
+      "ko": {
+        "ORG": 140,
+        "PER": 253
+      },
+      "en": {
+        "ORG": 179,
+        "PER": 232
+      }
+    }
+  },
+  "leakage": {
+    "counts": {
+      "dev": 124,
+      "dev_vs_corpus": 0,
+      "gen": 0,
+      "gen_vs_corpus": 0,
+      "switched": 0,
+      "switched_vs_corpus": 0,
+      "test": 0,
+      "test_vs_corpus": 0,
+      "real": 1,
+      "real_vs_corpus": 115
+    },
+    "gen_vs_synthetic_train": [],
+    "gen_vs_corpus_train": []
+  },
+  "corpora": {
+    "used": {
+      "klue-ner": "KLUE-NER",
+      "few-nerd": "Few-NERD (supervised)"
+    },
+    "rejected": {
+      "CoNLL-2003": "Reuters copyright; not licensed for redistribution or training here",
+      "OntoNotes 5": "LDC licence, non-commercial and not freely redistributable",
+      "ai4privacy (all sizes)": "custom restrictive licence; data is watermarked",
+      "MultiNERD": "NonCommercial licence",
+      "WikiANN": "licence recorded as unknown — not something to put in a data card",
+      "AI-Hub Korean sets": "territorial restriction on export out of Korea",
+      "KMOU / NAVER 2018": "NonCommercial and competition-only terms respectively"
+    },
+    "dropped_labels": {
+      "KLUE:LC": "city/country, not a street address; mapping it would teach false positives",
+      "KLUE:DT": "dates are not a scored entity type",
+      "KLUE:TI": "times are not a scored entity type",
+      "KLUE:QT": "quantities are not a scored entity type",
+      "few-nerd:location": "city/country, not a street address",
+      "few-nerd:building": "not a scored entity type",
+      "few-nerd:art/event/product/other": "not scored entity types"
+    }
+  },
+  "wall_clock_seconds": 26.4,
+  "peak_process_rss_gb": 1.98
+}

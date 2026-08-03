@@ -54,6 +54,7 @@ def build(
     n_test: int = 800,
     train_distractors: int = 0,
     widen_train_names: bool = False,
+    corpus_repeat: int = 1,
 ) -> dict[str, Split]:
     """Build train and the evaluation splits.
 
@@ -117,9 +118,12 @@ def build(
         # Kept as its own split rather than merged into `train`, so leakage can be
         # attributed to a source. Overlap with our generator and overlap with real
         # corpus text mean entirely different things; pooling them hides that.
+        # Repeating oversamples real text without touching REAL: the quarantine
+        # split is unchanged, so the evaluation set stays byte-identical and the
+        # comparison against earlier runs survives.
         splits["train_corpus"] = Split(
             "train_corpus",
-            corpus_train,
+            corpus_train * corpus_repeat,
             note="Public corpus rows used for training; the held-out remainder is REAL.",
         )
         splits["real"] = Split(
