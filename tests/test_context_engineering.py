@@ -77,7 +77,7 @@ class TestProgressAnchor:
     def test_reports_the_current_patch_state(self, build_agent):
         agent, _, _ = build_agent(
             [assistant("ls")],
-            responses=CLEAN + [("git diff --stat", output(" fields.py | 2 +-\n 1 file changed"))],
+            responses=CLEAN + [("git diff HEAD --stat", output(" fields.py | 2 +-\n 1 file changed"))],
             step_limit=ANCHOR_EVERY + 1,
         )
         run(agent)

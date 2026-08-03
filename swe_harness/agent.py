@@ -308,7 +308,7 @@ class HarnessAgent(ProgressTrackingAgent):
         """
         if self._warned_no_changes:
             return
-        diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
+        diff = (self.env.execute({"command": "git diff HEAD"}).get("output") or "").strip()
         if diff:
             self._warned_no_changes = True  # Edits exist; nothing to warn about, stop checking.
             return
@@ -332,11 +332,16 @@ class HarnessAgent(ProgressTrackingAgent):
     def _gate_submission(self) -> None:
         """Verify, then submit, rather than trusting the agent to remember.
 
+        Every diff here is taken against HEAD. Plain `git diff` reports only
+        unstaged changes, so an agent that ran `git add` made its own correct
+        patch invisible to this gate - which then reported "no changes" and
+        submitted nothing. That cost a resolved instance.
+
         Deliberately blind to the benchmark's own FAIL_TO_PASS tests: consulting
         them would leak the evaluation into the agent. Validation here is that a
         patch exists and that what it produced still parses.
         """
-        diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
+        diff = (self.env.execute({"command": "git diff HEAD"}).get("output") or "").strip()
 
         if not diff:
             self._warn_if_nothing_edited()
@@ -378,7 +383,7 @@ class HarnessAgent(ProgressTrackingAgent):
                 return
 
         # Raises Submitted from the environment, which ends the run.
-        self.env.execute({"command": f"echo {SUBMIT_MARKER} && git diff"})
+        self.env.execute({"command": f"echo {SUBMIT_MARKER} && git diff HEAD"})
 
     def query(self) -> dict:
         """Retry a model call that fails on the model's own malformed output.
@@ -460,7 +465,7 @@ class HarnessAgent(ProgressTrackingAgent):
         """
         self._last_anchor = self.n_calls
         remaining = self.config.step_limit - self.n_calls
-        stat = (self.env.execute({"command": "git diff --stat"}).get("output") or "").strip()
+        stat = (self.env.execute({"command": "git diff HEAD --stat"}).get("output") or "").strip()
         patch_state = stat.splitlines()[-1].strip() if stat else "no tracked files modified yet"
         self._intervene(
             "progress_anchor",

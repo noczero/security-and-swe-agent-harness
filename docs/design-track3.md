@@ -125,47 +125,33 @@ suite under x86 emulation costs minutes per call against a budget already spent 
 The consequence is honest: "verified submission" here means *verified non-empty and syntactically
 valid*, not *verified passing*. Closing that gap is the first item under Next steps.
 
-## The second iteration made every mechanism better and the score worse
+## The v4 regression was my bug, and the wrong lesson was nearly published
 
-The improvements below were built from the first run's evidence and then measured. The result is a
-negative one, and it is the most useful thing in this document.
+v4 scored 1/8 against v3's 2/8, losing `sphinx-doc__sphinx-9698`. I wrote up that regression as
+evidence that **scaffolding is not free** — that injected messages perturb a deterministic
+trajectory and can cost a solve. It is a tidy, plausible conclusion, and it was **wrong**.
 
-| | reference agent | harness v3 | harness v4 |
-| --- | ---: | ---: | ---: |
-| Submitted a patch | 1/8 | 5/8 | 4/8 |
-| Redundant commands | 25% | 14% | **13%** |
-| Edit-tool success | — | 3/17 (18%) | **4/13 (31%)** |
-| **Resolved** | **1/8** | **2/8** | **1/8** |
-| **Lift** | — | **+1** | **0** |
+Reading the trajectory instead of theorising: the agent made two *successful* edits to the correct
+file, then ran `git add sphinx/domains/python.py`. My submission gate checked `git diff`, which
+reports unstaged changes only. Staging made the agent's own correct patch invisible to the gate,
+which reported "no changes to submit" and ended the run with an empty patch.
 
-Every mechanism improved. The score did not. v4 gained nothing and lost
-`sphinx-doc__sphinx-9698`, an instance both the reference agent and v3 resolved.
+| | `git diff` | `git diff HEAD` |
+| --- | ---: | ---: |
+| Before staging | 389 bytes | 389 bytes |
+| After `git add` | **0 bytes** | **389 bytes** |
 
-**Why it regressed.** On that instance v3 submitted a 624-character patch at call 38 having fired a
-single harness intervention. v4 fired **seven** — four progress anchors, a contract restatement, an
-empty-patch warning, the tool announcement — made no tracked edit at all, and hit the step limit
-with nothing to submit. Because decoding is deterministic, an injected message is not just extra
-tokens: it moves the run onto a different trajectory. On a task the plainer harness was already
-solving, that perturbation cost the solve.
+Exactly one of eight instances used `git add`, and it is exactly the one that regressed. Every diff
+in the gate now runs against `HEAD`.
 
-**What this says about the +1.** Two versions of the same harness, same baseline, same protocol,
-produced +1 and 0. At eight instances one instance is ±12.5 points. So the honest conclusion is not
-"the harness improves things by one instance" — it is that **a lift of this size is not
-distinguishable from noise at this sample size**, and the first result was never solid. Reporting
-only v3 would have been cherry-picking the more flattering of two runs I had.
+Two things worth keeping from this. First, **v4's score is not a measurement of the harness** — it
+measures a harness that dropped patches, so it should not be read as evidence about intervention
+design. Second, and more uncomfortable: a plausible mechanism ("determinism means perturbation is
+costly") fitted the data well enough that I published it, and only trajectory-level evidence
+distinguished it from a one-line bug. The habit that caught it is the same one that caught the
+contamination false positive — read the artefact, not the summary statistic.
 
-**The engineering lesson, which generalises past this benchmark.** Scaffolding is not free. Every
-intervention is a bet that redirecting the agent beats leaving it alone, and each one perturbs a
-trajectory that might have been fine. On a 9B model those bets are close to even. Mechanism metrics
-— submissions, redundancy, tool success — improved monotonically across every version and tracked
-the outcome not at all, which is a warning against optimising the things that are easy to measure.
-
-**What I would do next, given the above.** Not more interventions. Either raise the sample to the
-full 50-instance pool so an effect of this size becomes measurable, or make interventions
-*conditional on evidence that the agent is actually stuck* rather than on step count, so a run that
-is going well is left alone.
-
-## Second iteration: what changed after the first measurement
+## Second iteration: what changed after the first measurement## Second iteration: what changed after the first measurement
 
 Everything below was built from the first run's evidence, then measured in a second run. Each item
 names the observation that motivated it.

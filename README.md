@@ -25,30 +25,41 @@ against the same baseline under the same protocol, produced +1 and 0.** At eight
 instance is ±12.5 points, so the honest reading is that **this lift is not distinguishable from
 noise**, and the earlier "+1" was never a solid result.
 
-### The mechanisms all improved while the outcome got worse
+### Why v4 regressed: a bug in my gate, not a property of scaffolding
 
-This is the finding worth more than the score:
+I first reported that v4's regression showed "scaffolding is not free" — that injected messages
+perturbed a deterministic trajectory and cost the solve. **That explanation was wrong**, and reading
+the trajectory rather than theorising found the real cause.
+
+On `sphinx-doc__sphinx-9698` the agent made two *successful* edits to the right file, then ran:
+
+```
+cd /testbed && git add sphinx/domains/python.py && git diff --cached
+```
+
+My gate checked `git diff`, which reports **unstaged** changes only. Once the agent staged its work,
+`git diff` returned empty, the gate concluded "no changes to submit", and the run ended with an empty
+patch while a correct one sat in the index. Demonstrated in a container:
+
+| | `git diff` | `git diff HEAD` |
+| --- | ---: | ---: |
+| Before staging | 389 bytes | 389 bytes |
+| After `git add` | **0 bytes** | **389 bytes** |
+
+Exactly **one of eight** instances used `git add`, and it is exactly the one that regressed. Every
+diff in the gate is now taken against `HEAD`, which covers staged and unstaged alike, with
+regression tests.
+
+**So v4's 1/8 is not a valid measurement of the harness** — it measures a harness with a patch-losing
+bug. The mechanism numbers below stand, but the conclusion I drew from the score does not, and
+"scaffolding is not free" was not supported by the evidence I had.
 
 | | reference agent | harness v3 | harness v4 |
 | --- | ---: | ---: | ---: |
-| Submitted a patch | 1/8 | **5/8** | **4/8** |
+| Submitted a patch | 1/8 | 5/8 | 4/8 |
 | Redundant commands | 69/280 (25%) | 41/297 (14%) | **40/310 (13%)** |
 | Edit-tool success | — | 3/17 (18%) | **4/13 (31%)** |
-| **Instances resolved** | **1/8** | **2/8** | **1/8** |
-
-Every mechanism did what it was built to do — submissions rose fourfold, wasted commands halved, the
-edit interface nearly doubled its success rate after being refitted to how the model actually
-writes. **None of that converted into resolutions.**
-
-The regression shows why. On `sphinx-doc__sphinx-9698`, v3 submitted a 624-character patch at call
-38 with a single harness intervention; v4 fired **seven** interventions, made no tracked edit at
-all, and hit the step limit with nothing to submit. Decoding is deterministic, so injected messages
-do not merely add tokens — they move the trajectory onto a different path. On an instance the
-plainer harness was already solving, that perturbation cost the solve.
-
-**Scaffolding is not free.** Each intervention is a bet that redirecting the agent beats leaving it
-alone, and on a 9B model those bets are close to even. That is the substantive conclusion here, and
-it is better supported than any of the lift numbers above.
+| **Instances resolved** | **1/8** | **2/8** | **1/8 (bug-affected)** |
 
 ## Reproduce
 

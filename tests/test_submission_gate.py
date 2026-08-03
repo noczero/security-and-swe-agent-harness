@@ -191,3 +191,45 @@ class TestBehaviouralVerification:
             step_limit=6,
         )
         assert run(agent)["exit_status"] == "Submitted", "must not withhold the patch forever"
+
+
+class TestStagedChangesAreSeen:
+    """`git diff` shows unstaged changes only.
+
+    Regression: on sphinx-doc__sphinx-9698 the agent ran `git add`, so its
+    correct edit became invisible to the gate, which reported "no changes" and
+    submitted nothing. That single bug accounts for the whole v4 regression.
+    """
+
+    def test_a_staged_patch_is_still_submitted(self, build_agent):
+        from swe_harness.agent import REPRO_PROBE_MARKER
+
+        # An environment where the work is staged: plain `git diff` is empty and
+        # only `git diff HEAD` reveals it.
+        agent, _, env = build_agent(
+            [assistant("git add sphinx/domains/python.py")],
+            responses=[
+                (SYNTAX_PROBE_MARKER, probe_output("")),
+                (REPRO_PROBE_MARKER, probe_output("")),
+                (SUBMIT_MARKER, output(f"{SUBMIT_MARKER}\n{REAL_DIFF}")),
+                ("git diff HEAD", output(REAL_DIFF)),
+                ("git diff", output("")),  # unstaged view: empty
+            ],
+            step_limit=4,
+        )
+        result = run(agent)
+
+        assert result["exit_status"] == "Submitted", "staging work must not hide it from the gate"
+        assert "fields.py" in result["submission"]
+
+    def test_the_gate_asks_for_staged_and_unstaged_together(self, build_agent):
+        agent, _, env = build_agent(
+            [assistant("echo thinking")], responses=_submits(), step_limit=4
+        )
+        run(agent)
+
+        diff_calls = [c for c in env.commands if c.startswith("git diff") or "&& git diff" in c]
+        assert diff_calls, "the gate must consult git at all"
+        assert all("git diff HEAD" in c or "--stat" in c for c in diff_calls), (
+            f"every diff must be relative to HEAD, saw: {diff_calls}"
+        )
