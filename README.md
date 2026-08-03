@@ -57,11 +57,15 @@ story than the evidence supports.
 ```bash
 scripts/setup.sh                 # pinned toolchain + pinned model, one time
 scripts/run_baseline.sh          # reference agent, unmodified   (~2h45m measured)
-scripts/run_harness.sh           # our harness                   (~3h measured)
+scripts/run_harness.sh           # our harness                   (~4h measured)
 scripts/evaluate.sh results/baseline
 scripts/evaluate.sh results/harness
-.venv/bin/python -m swe_harness.finalize    # lift table + contamination report
+uv run --frozen python -m swe_harness.finalize   # lift table + contamination report
 ```
+
+Dependencies are managed by [uv](https://docs.astral.sh/uv/) and locked in `uv.lock`, so
+`uv sync --frozen` installs the exact 111 packages these numbers were produced with rather than
+whatever resolves today. `--frozen` everywhere means a run can never silently drift from the lock.
 
 Each script pins everything it needs; no step depends on hand-editing. `scripts/evaluate.sh gold`
 runs a gold-patch smoke test that proves the scoring path works before trusting any number from it.
@@ -73,7 +77,7 @@ runs a gold-patch smoke test that proves the scoring path works before trusting 
 | Model | `SetneufPT/Qwen3.5-9B-Coder_Q4_256k_ABL_16GB-GPU` (Q4_K_M, weights blob `sha256-afb54ad4…`) |
 | Served by | Ollama, locally — no external API at inference time |
 | Decoding | `temperature 0`, `seed 0`, `top_p 1`, `top_k 0`, `num_ctx 131072`, `num_predict 8192` |
-| Toolchain | `mini-swe-agent==2.4.6`, `swebench==4.1.0`, `litellm==1.91.4` |
+| Toolchain | `mini-swe-agent==2.4.6`, `swebench==4.1.0`, `litellm==1.91.4` — full graph in `uv.lock` |
 | Instances | 8 from SWE-bench Verified Mini — see [`config/instances.txt`](config/instances.txt) |
 | Protocol | k=1 (pass@1), `step_limit` 40, budget = 40 LLM calls per instance, both runs |
 
@@ -124,13 +128,13 @@ number is reported above and should be checkable.
 Regenerate the behavioural comparison from the trajectories:
 
 ```bash
-.venv/bin/python -m swe_harness.failure_modes results/baseline results/harness
+uv run --frozen python -m swe_harness.failure_modes results/baseline results/harness
 ```
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest tests/ -q
+uv run --frozen pytest tests/ -q
 ```
 
 93 tests, no Docker, model or network, running in well under a second. Every test drives the agent

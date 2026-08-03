@@ -28,7 +28,7 @@ ollama stop swebench-qwen35-9b 2>/dev/null || true
 
 # No --namespace override: pulling SWE-bench's prebuilt x86_64 images is far
 # faster than building locally, and reuses what the agent phase already pulled.
-.venv/bin/python -m swebench.harness.run_evaluation \
+uv run --frozen python -m swebench.harness.run_evaluation \
   --dataset_name princeton-nlp/SWE-bench_Verified \
   --predictions_path "$PREDS" \
   --instance_ids $INSTANCES \

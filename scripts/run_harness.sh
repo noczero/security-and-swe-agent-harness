@@ -14,7 +14,7 @@ echo "==> step_limit=$STEP_LIMIT model=$MODEL out=$OUT"
 
 MSWEA_COST_TRACKING=ignore_errors \
 MSWEA_MODEL_API_BASE="${OLLAMA_HOST:-http://localhost:11434}" \
-.venv/bin/python -m swe_harness.run \
+uv run --frozen python -m swe_harness.run \
   --subset verified \
   --split test \
   --filter "$FILTER" \

@@ -6,21 +6,20 @@ cd "$(dirname "$0")/.."
 UPSTREAM_TAG="SetneufPT/Qwen3.5-9B-Coder_Q4_256k_ABL_16GB-GPU"
 DERIVED_TAG="swebench-qwen35-9b"
 
-echo "==> Python toolchain (pinned)"
-python3 -m venv .venv
-# litellm is pinned to 1.91.4 deliberately: 1.92+ ships a Rust extension whose
-# sdist needs Cargo edition2024, which fails to build against older toolchains.
-# 1.91.4 is the newest release with a pure-Python wheel.
-.venv/bin/pip install --quiet --upgrade pip
-.venv/bin/pip install --quiet \
-  "mini-swe-agent==2.4.6" \
-  "swebench==4.1.0" \
-  "litellm==1.91.4"
+echo "==> Python toolchain (uv, exact from uv.lock)"
+command -v uv >/dev/null || {
+  echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+}
+# --frozen installs precisely what uv.lock records and refuses to re-resolve, so
+# a reviewer gets the same 111 packages we measured with rather than whatever is
+# newest today. The litellm pin in pyproject.toml is load-bearing, not cosmetic:
+# 1.92+ needs a Rust toolchain the testbeds do not have.
+uv sync --frozen
 
 echo "==> Ollama server settings"
 # Required for the 128k context to fit: quantized KV cache roughly halves the
-# cache, and flash attention is its prerequisite. Without these the model still
-# loads but at materially higher memory.
+# cache, and flash attention is its prerequisite.
 launchctl setenv OLLAMA_FLASH_ATTENTION 1
 launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0
 killall Ollama 2>/dev/null || true

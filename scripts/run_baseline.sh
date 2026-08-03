@@ -18,7 +18,7 @@ echo "==> step_limit=$STEP_LIMIT model=$MODEL out=$OUT"
 # models, not a change to agent logic, and it applies to both runs identically.
 MSWEA_COST_TRACKING=ignore_errors \
 MSWEA_MODEL_API_BASE="${OLLAMA_HOST:-http://localhost:11434}" \
-.venv/bin/mini-extra swebench \
+uv run --frozen mini-extra swebench \
   --subset verified \
   --split test \
   --filter "$FILTER" \

@@ -1,0 +1,23 @@
+[project]
+name = "swe-harness"
+version = "0.1.0"
+description = "Track 3 — a SWE-bench harness measured against mini-swe-agent on the same model"
+requires-python = ">=3.12"
+
+dependencies = [
+    # The reference agent we must beat, and the scorer that grades both runs.
+    "mini-swe-agent==2.4.6",
+    "swebench==4.1.0",
+    # Pinned deliberately, not merely for reproducibility: 1.92+ ships a Rust
+    # extension whose sdist needs Cargo edition2024, which fails to build on
+    # older toolchains. 1.91.4 is the newest release with a pure-Python wheel.
+    "litellm==1.91.4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+# The harness is run from the repo, not installed as a library, so uv should
+# resolve dependencies without trying to build this project itself.
+package = false
