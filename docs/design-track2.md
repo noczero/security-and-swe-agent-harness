@@ -1,0 +1,367 @@
+# Track 2 — bilingual EN/KO PII detection: design document
+
+## What was built
+
+A fine-tuned `xlm-roberta-base` span tagger for seven PII types across English, Korean and
+code-switched text, plus the evaluation apparatus needed to say whether its numbers mean anything.
+It runs on-premises, needs no external API, and serves on CPU.
+
+Four commands:
+
+```bash
+uv run --frozen python scripts/train_pii.py                       # build data, train, evaluate
+uv run --frozen python scripts/baseline_pii.py                    # off-the-shelf comparison
+uv run --frozen python scripts/redact.py --text "..."             # detect + redact, CPU, offline
+uv run --frozen pytest tests/ -q                                  # the invariants
+```
+
+The engineering effort did **not** go mostly into the model. It went into the data and the
+measurement, because that is where this task's failure modes are.
+
+## The decision everything else follows from
+
+The graded quantity is **exact character spans**. That single requirement rules out most of the
+obvious approaches, and it is worth being explicit about why.
+
+**Korean is agglutinative.** Particles attach to the entity with no space: `김민수는` is
+name + topic particle. The gold span is `김민수`, three characters. KLUE's own annotation guideline
+tags at character level for exactly this reason.
+
+**SentencePiece merges across that boundary.** Measured on `xlm-roberta-base`:
+
+```
+'김민수는 서울에 삽니다'   gold PER = (0,3) '김민수'
+tokens: ['▁김'(0,1), '민'(1,2), '수는'(2,4), ...]
+                              ^^^^ straddles the boundary
+```
+
+There is no token boundary at character 3, so the correct span is **unrepresentable** in BIO. The
+best achievable output is `(0,4) 김민수는`, which scores zero.
+
+So: **pre-split Hangul into syllables before tokenizing.** Measured representability ceiling over
+560 name+particle sentences — does a token boundary exist at both the gold start and end?
+
+| tokenizer | plain | + Hangul pre-split |
+| --- | ---: | ---: |
+| `xlm-roberta-base` | 97.1% | **100%** |
+| `klue/roberta-base` | 100% | 100% |
+
+Cost: 10.1 → 16.8 tokens per Korean sentence, +66%. Worth it.
+
+Two consequences follow:
+
+- **NFC is pinned; NFKC is banned.** NFKC turns `㈜한국` from 3 characters into 5 and shifts every
+  later offset; NFD explodes `김철수` from 3 code points to 8. Offsets only mean something against
+  one normal form. Text is normalised once at ingest and offsets are defined against that string,
+  including in the CLI's output.
+- **`return_offsets_mapping` is never used.** XLM-R emits a lone `▁` token whose offset points at
+  the *next* character, producing overlapping ranges; assigning `B-` by comparing offsets to the
+  gold start produced spurious entities in testing. Labels are carried on **units** that hold their
+  own offsets, so the text is never modified and offsets cannot drift.
+
+## Why a fine-tuned encoder, and not the alternatives
+
+| option | why not |
+| --- | --- |
+| **Off-the-shelf PII model** (GLiNER2 PII) | Word-level span representation. For `김민수는` it can only emit the whole eojeol, so every Korean name scores zero under exact matching. Its loader also *silently* snaps gold spans outward when fine-tuning, dropping labels that do not match a word-token sublist. Used as a **baseline** instead — see below. |
+| **A generative LLM** | Cannot be made to emit exact character offsets reliably, costs orders of magnitude more per sentence, and the brief calls GPU-free operation advantageous. |
+| **`klue/roberta-base`** | Better Korean boundary behaviour (entity-F1-minus-char-F1 gap −6.8 vs XLM-R's −11.8) but **Korean-only** — it cannot do the code-switched half — and its model card **declares no licence**, which is not something to ship. |
+| **`xlm-roberta-base`** | MIT, covers both languages, and pre-splitting removes the boundary handicap that the published gap measures. Chosen. |
+
+The bet worth naming: published numbers say multilingual encoders have roughly **twice** the
+boundary-error gap of Korean-tokenizer models. We bet pre-splitting closes most of it. That bet is
+the single thing most likely to be wrong, which is why the evaluation is built to expose it rather
+than to flatter it.
+
+## Data: synthesis-first, because the public corpora do not exist
+
+23,651 training examples / 28,297 gold spans: 20,000 from our generator and 3,651 rows of real
+text from KLUE-NER and Few-NERD. Full detail in the [data card](../DATA_CARD.md).
+
+The split is not a preference. It is what the corpus survey found:
+
+| type | public coverage | verdict |
+| --- | --- | --- |
+| PER, ORG | strong in both languages | corpora suffice |
+| EMAIL | synthetic sets only | trivial to synthesise |
+| PHONE | KDPII has 1,099 spans; news text has almost none — **11 phone spans across 7,241 KONNE sentences** | mostly synthesis |
+| ADDRESS | real NER corpora label **city/country only**, never street level | heavy synthesis |
+| CARD | **absent from every real-text corpus.** PCI-DSS forbids storing PANs, so a lawful corpus of real cards in context cannot exist | full synthesis |
+| RRN | effectively absent — only KDPII (184 spans) | full synthesis |
+
+Only PER and ORG are learned from real sentences. Everything else is generated, from
+specifications, with the values constructed rather than collected.
+
+## Evaluation: the protocol exists to make a good number hard to get
+
+The pipeline proof — a tiny end-to-end run before any of this was scaled up — scored **F1 = 1.000**
+on a held-out slice of its own generator, over four templates.
+
+**That is a warning, not a result.** The held-out slice came from the same generator with the same
+templates, so it measured memorisation. Any future number quoted from the training generator should
+be disbelieved, including by us. The evaluation is designed around that:
+
+| set | pools | scaffolds | what a high score proves |
+| --- | --- | --- | --- |
+| `dev` | shared with training | shared with training | that the run is not broken. **Nothing else.** |
+| `gen` | **held out** | **held out** | entities were learned, not frames memorised |
+| `switched` | held out | held out | that our code-switching generator is learnable |
+| `real` | n/a | n/a — real text | PER/ORG transfer to naturally-occurring sentences |
+
+The pool partition is **asserted in code**, and the training run aborts if `gen` shares a single
+entity surface with the generator's training half. That assertion caught a real leak on its first
+execution: `EN_ORGS` was a module-level constant used verbatim as complete entity surfaces, so
+`gen` had inherited five organisation names directly from training. "Held-out generators" had been
+written in the protocol, the spec and the ticket — and it was false until something checked it.
+
+`dev` is reported anyway, labelled optimistic, because **the dev-to-gen gap is the finding**. It
+measures how much of the score comes from having seen these entities in these frames. Reporting
+only one of the two numbers would hide it.
+
+## Results
+
+`xlm-roberta-base`, seed 0, 23,651 examples × 3 epochs, 27.2 minutes on MPS, evaluated on CPU.
+
+| set | micro-F1 | macro-F1 | P | R | gold spans |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `dev` *(optimistic)* | **1.0000** | 1.0000 | 1.000 | 1.000 | 648 |
+| `gen` | **0.7947** | 0.7219 | 0.796 | 0.794 | 863 |
+| `switched` | **0.7918** | 0.8588 | 0.869 | 0.728 | 1200 |
+| `real` | **0.7142** | 0.7073 | 0.739 | 0.691 | 1701 |
+
+### The dev-to-gen gap is 0.21, and it is the most useful number here
+
+`dev` scored **1.0000 — perfect, on every single entity type.** That is the pipeline proof's
+warning reproduced at full scale: with shared pools and shared scaffolds, the model reproduces the
+training distribution exactly. Anyone quoting that number as model quality would be wrong, and it
+is reported precisely so that nobody can.
+
+`gen` changes two things and only two things: held-out entity pools and held-out sentence
+scaffolds. It scores **0.7947**. The 0.21 difference is a measurement of how much of the perfect
+score was memorisation.
+
+### Where the loss actually is
+
+| bucket | `dev` | `gen` |
+| --- | ---: | ---: |
+| English | 1.000 | **1.000** |
+| Korean | 1.000 | **0.686** |
+| code-switched | 1.000 | 0.793 |
+
+**English generalises perfectly and Korean does not.** Every English type — PER, EMAIL, CARD, ORG —
+scores 1.000 on held-out pools and held-out frames. The entire gap is Korean.
+
+Per Korean type on `gen`:
+
+| type | P | R | F1 | support |
+| --- | ---: | ---: | ---: | ---: |
+| PER | 0.883 | 0.976 | 0.927 | 124 |
+| ORG | 0.750 | 0.750 | 0.750 | 60 |
+| ADDRESS | 0.721 | 0.778 | 0.748 | 126 |
+| PHONE | 0.399 | 1.000 | **0.570** | 55 |
+| RRN | 0.476 | 0.164 | **0.244** | 61 |
+| CARD | 0.750 | 0.118 | **0.203** | 51 |
+
+### The diagnosis: it learned the cue word, not the identifier
+
+RRN, PHONE and CARD are **generated, not drawn from a pool** — there is no RRN pool to hold out.
+So for those three types `gen` differs from `dev` by *the sentence scaffold alone*. Their scores
+isolate scaffold memorisation exactly, and RRN falling from 1.000 to 0.244 is therefore a pure
+measurement of frame dependence.
+
+Look at the error shapes: RRN and CARD have collapsed **recall** with intact precision, while PHONE
+has perfect recall and collapsed **precision**. That pattern is a single mechanism, and it was
+checked rather than inferred — running the trained model over the `gen` sentences and asking what
+it predicted where an RRN or a card should be:
+
+```
+RRN  gold occurrences: 61  -> predicted as: {'RRN': 21, 'PHONE': 40}
+CARD gold occurrences: 109 -> predicted as: {'CARD': 66, 'PHONE': 43}
+```
+
+**Remove the cue word and the model falls back to "digit string = PHONE"**, the most frequent
+digit-bearing Korean type in training. It learned *the number that follows 주민등록번호*, not the
+RRN's `YYMMDD-Nxxxxxx` structure — and never learned the Luhn/16-digit shape of a card at all.
+
+That is a **data** finding, not a model one. Two scaffolds per type is too few: the lexical cue is
+perfectly predictive within the training frames, so there is no gradient pressure to learn the
+identifier's internal structure. Widening the scaffold inventory is the highest-value fix
+available, and it is cheap — the generator already supports it.
+
+### `real`: 0.7142, and what it is not
+
+`real` covers **only PER and ORG**, because the public corpora are general NER rather than PII. It
+says nothing about the five types above and its micro-F1 is not comparable with the synthetic
+sets' — different types, different text. PER 0.766, ORG 0.648 on naturally-occurring sentences.
+
+## The baseline, and the most honest number in this document
+
+`fastino/gliner2-privacy-filter-PII-multi`, zero-shot, on the same sentences, scored with the same
+scorer, both metrics:
+
+| set | metric | GLiNER2 zero-shot | ours | difference |
+| --- | --- | ---: | ---: | ---: |
+| `gen` | **strict** (graded) | 0.4625 | **0.7947** | **+0.3322** |
+| `gen` | relaxed | **0.8939** | 0.8724 | −0.0215 |
+| `switched` | **strict** | 0.5468 | **0.7918** | **+0.2451** |
+| `switched` | relaxed | **0.8964** | 0.8862 | −0.0102 |
+| `real` | **strict** | 0.4778 | **0.7142** | **+0.2365** |
+| `real` | relaxed | 0.7808 | **0.8260** | +0.0452 |
+
+Reporting only the strict column would be a strawman, and reporting our strict against its relaxed
+would be worse. So both, for both models.
+
+**On the relaxed metric the off-the-shelf zero-shot model beats us on two of three sets.** It finds
+the entities. What it cannot do is stop before the particle: it scores **0.000 on RRN across 61
+instances** and 0.423 on `gen` PER, against 0.884 for ours.
+
+So the fine-tuning did not buy a better detector. It bought a correctly-bounded one. That is a
+smaller claim than "we beat the off-the-shelf model by 33 points", and it is the one the evidence
+supports. It also happens to be the direct experimental confirmation of the architecture argument
+at the top of this document: the exact-span requirement, not detection quality, is what disqualified
+word-level span representation — and the Hangul pre-split is what converts detection into exact
+spans.
+
+## The precision/recall trade-off, and why the shipped balance is not the right one
+
+The model is trained and reported against **balanced F1**, which weights a false positive and a
+false negative equally.
+
+**For a production redaction tool, that is the wrong objective.** The two errors are not
+symmetric:
+
+- A **missed RRN** is a disclosure of a national identity number. It is irreversible, it is the
+  exact harm the tool exists to prevent, and nobody downstream will catch it.
+- A **false positive** redacts a word that was not PII. Someone reads `[PER]` where a common noun
+  was. It is an inconvenience, and it is visible — which means it is correctable.
+
+A tool protecting real people should therefore sit **further toward recall** than balanced F1
+places it. Concretely, that means lowering the decision threshold on the identifier types
+(RRN, CARD, PHONE, EMAIL) where the structural cue is strong and a false positive is cheap, and
+accepting a precision loss to buy recall.
+
+This submission reports balanced F1 anyway, for one reason: **the graded quantity is F1**, and
+optimising against a different objective than the one being measured would make the number
+incomparable while looking like an improvement. The trade-off is stated here rather than
+silently taken, because the *right* engineering decision and the *graded* one differ, and a
+reader should know which one they are looking at.
+
+What is missing to do it properly: a threshold sweep with the operating point chosen against a
+stated cost ratio, reported as a precision-recall curve per type rather than a single point. That
+is the first thing to build next.
+
+## Determinism on MPS: measured, and negative
+
+Pinned seeds are a claim about our code, not about the hardware underneath it. So it was measured
+rather than assumed, with a CPU control — because without one, "MPS did not reproduce" could
+equally have been a bug in our seeding.
+
+| probe | result |
+| --- | --- |
+| Forward passes, CPU | max logit delta **0.0** — bitwise identical |
+| Forward passes, MPS | max logit delta **0.0** — bitwise identical |
+| Training 12 steps, seed 0, **MPS** | max parameter delta **9.96e-05** — **not identical** |
+| Training 12 steps, seed 0, **CPU** (control) | max parameter delta **0.0** — identical |
+
+**Training on MPS is not reproducible from a pinned seed; on CPU it is.** Same seed, same data in
+the same order, same code — the CPU control is what rules out our seeding as the cause.
+
+The practical consequence is stated rather than glossed: **the trailing digits of every number in
+this document are noise.** Re-running the command reproduces them approximately, not exactly. What
+*is* exactly reproducible is inference — forward passes are bitwise identical on both devices, so
+the shipped artifact behaves deterministically even though the process that produced it did not.
+
+Fixing this properly means training on CPU (far slower) or quoting a mean over several seeds.
+Neither was done here, and single-run numbers with no confidence interval are a real limitation.
+
+## What did not work, and corrections
+
+**The classification head was initialised before the seed was applied.** The determinism probe
+reported a divergence that looked like a backend property. It was ours: `build_model()` randomly
+initialises the classifier, and `pin_seeds()` ran afterwards, leaving the single most consequential
+random draw of the run unpinned. Fixed, then re-measured — and the divergence on MPS survived the
+fix, which is how we know the remaining finding is real.
+
+**The first full run aborted on a leakage check that was too blunt.** It flagged three names in
+`gen` as leaked from training. They were not from our generator — they were real names in KLUE-NER
+that our generator independently produced, because Korean given names come from a small inventory.
+The check now attributes leakage by source: overlap with our generator aborts, overlap with real
+corpus text is reported. The tempting fix — deleting the colliding names from `gen` — would have
+stripped exactly the most common names from the held-out set and biased it in the model's favour.
+
+**Redaction had no test.** It is the single user-visible output of Track 2 and the substitution is
+applied right-to-left for a reason that is easy to lose in a refactor: a placeholder is almost never
+the same length as the entity it replaces, so left-to-right invalidates every later span the moment
+the first one lands. Now covered.
+
+## Known limitations
+
+1. **The Korean given-name inventory is a construction, not a distribution.** No documented
+   inventory could be found. The model has seen a narrower slice of name-space than production
+   would present. This is the largest known gap.
+2. **We are both author and examiner of the code-switched set.** No public EN-KO code-switched NER
+   benchmark exists. A good `switched` score is evidence about our generator.
+3. **`real` covers only PER and ORG**, so it says nothing about the five types that matter most
+   for PII, and its micro-F1 is not comparable with the synthetic sets'.
+4. **RRN, CARD, PHONE and ADDRESS have never been validated against a single real example**, by
+   direct consequence of excluding KDPII on contamination grounds. If the hidden set finds the
+   model weak on those, that decision is the most likely cause.
+5. **Sentence-length inputs only.** No documents, tables or forms, which is where PII usually lives.
+6. **No adversarial input.** No spaced digits, no `at`-for-`@`, no full-width forms.
+7. **Single seed, single run.** No confidence intervals; and on MPS a re-run does not reproduce
+   exactly, so the trailing digits of every number here are noise.
+
+## Next steps
+
+1. **Threshold sweep and a recall-weighted operating point**, reported as per-type PR curves.
+2. **Train on CPU or with a deterministic MPS path** so the reported numbers are exactly
+   reproducible, and quote a mean over seeds rather than one run.
+3. **Widen the scaffold inventory** substantially — the dev-to-gen gap is a direct measurement of
+   how much this narrowness costs.
+4. **Source a real Korean given-name distribution**, which is the highest-value data fix available.
+5. **Evaluate on documents**, not sentences.
+6. Compare against `klue/roberta-base` on the Korean subset to test whether pre-splitting really
+   closed the boundary gap, which is still an untested bet.
+
+## Time invested and scope
+
+Roughly one working day of concentrated effort, on top of Track 3. The split is the honest
+headline: **the model is about 200 lines and trains in 27 minutes; nearly everything else went
+into the data and the measurement.** Six research and decision tickets were resolved before a
+single line of the tagger was written — the corpus licence survey, the Korean format
+specifications, the encoder choice and span-alignment recipe, the entity schema, the evaluation
+protocol, and an end-to-end pipeline proof.
+
+That ratio is the point rather than an apology for it. The three things that would have quietly
+ruined this task — NFKC shifting offsets, particles making Korean spans unrepresentable, and a
+held-out set that shares its generator with training — are all data and measurement problems. Two
+of them were caught by assertions rather than by inspection.
+
+**Compute:** one 28-minute training run (plus one aborted at the leakage check), two ~12-minute
+baseline runs, and a handful of two-minute smoke runs.
+
+### Scope reductions
+
+Stated here rather than left for a reader to find.
+
+1. **The trained weights are not committed.** A full fine-tune is a single 1.1 GB safetensors
+   file and GitHub rejects anything over 100 MB, so shipping it needs Git LFS and a paid data
+   pack at this size. `scripts/train_pii.py` regenerates it exactly in ~28 minutes and
+   `scripts/redact.py --weights <path>` runs against any local copy. This is the one acceptance
+   criterion in the packaging ticket that is not met as written.
+2. **No threshold sweep, and the operating point is balanced F1.** As argued above, a production
+   redaction tool should sit further toward recall. Reporting against the graded metric was chosen
+   deliberately, but it means the shipped precision/recall balance is not the one this tool should
+   have.
+3. **One seed, one run, no confidence intervals** — and on MPS a re-run does not reproduce exactly.
+4. **RRN, CARD, PHONE and ADDRESS were never validated against a single real example**, a direct
+   consequence of excluding KDPII on contamination grounds. The `gen` scores for those types are
+   the weakest in the report, and there is no real-data check available to tell us whether that is
+   the generator's narrowness or the model's.
+5. **The pre-splitting bet is still untested against its alternative.** The plan was to train
+   `klue/roberta-base` on the Korean subset for one epoch and compare, which would settle whether
+   pre-splitting really closed XLM-R's boundary handicap. It was not run. Given that Korean is
+   where the entire dev-to-gen gap lives, this is the comparison most worth having.
+6. **Two sentence scaffolds per entity type.** The results show this is the binding constraint on
+   Korean generalisation. It is cheap to fix and was not fixed, because the measurement that
+   revealed it came from the run that also produced the reported numbers.

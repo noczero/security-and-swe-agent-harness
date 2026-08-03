@@ -444,8 +444,9 @@ engineering was mostly measurement, verification and re-verification, not author
 
 **Scope reductions:**
 
-1. **Track 1 and Track 2 were not attempted.** The brief prefers one track executed well, and the
-   local-model route consumed the wall-clock budget a second track would have needed.
+1. **Track 1 was not attempted.** Track 2 was, after this one finished — see
+   [`docs/design-track2.md`](design-track2.md). This item originally read "Track 1 and Track 2 were
+   not attempted", which was true when written and is left corrected rather than silently rewritten.
 2. **The submission gate does not run the repository's tests** (see above). All four harness
    components were built, but this component is weaker than specified.
 3. **The structured replace tool contributed nothing measurable.** Built and eventually working, but

@@ -19,6 +19,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+baseline = [
+    "gliner2>=1.3.2",
+]
 dev = ["pytest>=8"]
 
 [tool.uv]

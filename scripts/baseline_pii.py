@@ -32,6 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pii.corpora import load_few_nerd, load_klue_ner
 from pii.datasets import build
+from pii.model import load_trained
+from pii.model import predict as ours_predict
 from pii.schema import Span, normalise, resolve_overlaps
 from pii.scoring import Example, as_dict, render, render_comparison, score
 
@@ -111,6 +113,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--limit", type=int, default=0, help="cap sentences per split (0 = all)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--ours",
+        type=Path,
+        default=ROOT / "models" / "pii-xlmr",
+        help="our trained weights, scored on the same sentences for a head-to-head",
+    )
     args = parser.parse_args()
 
     from gliner2 import GLiNER2
@@ -131,7 +139,15 @@ def main() -> None:
     print(f"loading {MODEL} ...", flush=True)
     model = GLiNER2.from_pretrained(MODEL)
 
+    ours_model = ours_tokenizer = None
+    if args.ours and args.ours.exists():
+        ours_model, ours_tokenizer = load_trained(args.ours, device="cpu")
+        print(f"also scoring our model from {args.ours}", flush=True)
+    else:
+        print(f"no trained weights at {args.ours} — reporting the baseline alone", flush=True)
+
     reports: dict[str, dict] = {}
+    ours: dict[str, dict] = {}
     latencies: dict[str, float] = {}
     for name in ("gen", "switched", "real"):
         if name not in splits:
@@ -156,6 +172,20 @@ def main() -> None:
               f"({reports[name]['strict'].overall.gold} gold spans, {latencies[name]} ms/sentence)",
               flush=True)
 
+        # Our model on the *same sentences*, scored both ways. Without this the
+        # comparison would set our strict number against the baseline's relaxed
+        # one, which flatters us: the baseline's whole story is that it finds
+        # entities and cuts them in the wrong place.
+        if ours_model is not None:
+            predicted = ours_predict([normalise(e.text) for e in examples], ours_model, ours_tokenizer)
+            mine = [
+                Example(gold=e.spans, predicted=p, bucket=e.bucket)
+                for e, p in zip(examples, predicted)
+            ]
+            ours[name] = {"strict": score(mine), "overlap": score(mine, match="overlap")}
+            print(f"{'  ours':9s} strict micro-F1 {ours[name]['strict'].micro_f1:.4f} · "
+                  f"relaxed {ours[name]['overlap'].micro_f1:.4f}", flush=True)
+
     payload = {
         "model": MODEL,
         "threshold": args.threshold,
@@ -167,15 +197,19 @@ def main() -> None:
             name: {"strict": as_dict(modes["strict"]), "overlap": as_dict(modes["overlap"])}
             for name, modes in reports.items()
         },
+        "ours": {
+            name: {"strict": as_dict(modes["strict"]), "overlap": as_dict(modes["overlap"])}
+            for name, modes in ours.items()
+        },
     }
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "baseline.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-    (args.out / "BASELINE.md").write_text(build_report(payload, reports))
+    (args.out / "BASELINE.md").write_text(build_report(payload, reports, ours))
     print(f"\nwrote {args.out / 'baseline.json'} and {args.out / 'BASELINE.md'}")
 
 
-def build_report(payload: dict, reports: dict) -> str:
+def build_report(payload: dict, reports: dict, ours: dict) -> str:
     lines = [
         "# Off-the-shelf baseline — GLiNER2 PII, zero-shot",
         "",
@@ -207,6 +241,40 @@ def build_report(payload: dict, reports: dict) -> str:
         "Strict requires both offsets exact — the rule the hidden evaluation applies. Relaxed "
         "requires only that a predicted span of the right type overlaps the gold one, matched "
         "one-to-one. A large gap means the entity was *found* but *cut in the wrong place*.",
+        "",
+    ]
+
+    if ours:
+        lines += [
+            "## Head to head",
+            "",
+            "Both models, both metrics, the same sentences, the same scorer. Setting our strict "
+            "number against the baseline's relaxed one would flatter us — the baseline's whole "
+            "story is that it *finds* entities and cuts them in the wrong place, so it has to be "
+            "given credit for the finding before it is charged for the cutting.",
+            "",
+            "| set | metric | GLiNER2 zero-shot | ours (fine-tuned) | difference |",
+            "| --- | --- | ---: | ---: | ---: |",
+        ]
+        for name in reports:
+            if name not in ours:
+                continue
+            for mode, label in (("strict", "strict (graded)"), ("overlap", "relaxed")):
+                base = reports[name][mode].micro_f1
+                mine = ours[name][mode].micro_f1
+                lines.append(
+                    f"| `{name}` | {label} | {base:.4f} | **{mine:.4f}** | {mine - base:+.4f} |"
+                )
+        lines += [
+            "",
+            "The strict column is the one the brief grades. The relaxed column is the honest "
+            "control: where the difference there is small, we did not find more entities than the "
+            "off-the-shelf model — we cut them correctly, which is exactly what the exact-span "
+            "metric rewards and what the Hangul pre-split was built to make possible.",
+            "",
+        ]
+
+    lines += [
         "",
         render_comparison({f"{n} (strict)": m["strict"] for n, m in reports.items()},
                           title="Strict — per type and per bucket"),
