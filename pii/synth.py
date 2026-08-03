@@ -249,6 +249,76 @@ SCAFFOLDS = {
     ],
 }
 
+# Sentences whose digit strings are **not** PII, partitioned by the same index
+# groups as the scaffolds.
+#
+# The generator previously emitted only positive examples: every sentence it made
+# contained an entity. So the model had never once seen a number it was supposed
+# to leave alone, and it shows — the first run's Korean PHONE scored recall 1.000
+# against precision 0.399, firing on essentially anything digit-shaped.
+#
+# The order numbers here are deliberately RRN-shaped (`20260803-1147`) and the
+# postcodes deliberately look like address fragments, because a negative that
+# looks nothing like the positives teaches nothing. Nothing here is card-shaped:
+# a 16-digit Luhn-valid negative would teach the model to miss real cards.
+# Each entry is (frame, number kind). The numbers are generated rather than
+# fixed: with literal strings there would be only a dozen distinct negatives, and
+# the model would memorise those exact sentences instead of learning that a digit
+# run without a supporting shape is not an identifier.
+DISTRACTORS_KO = [
+    ("주문번호 {N} 로 접수되었습니다", "order"),
+    ("회의는 {N} 입니다", "date_ko"),
+    ("총 결제 금액은 {N}원입니다", "money"),
+    ("문서 번호 {N} 참조 바랍니다", "docnum"),
+    ("재고 수량 {N} 개를 확인했습니다", "count"),
+    ("버전 {N} 로 업데이트했습니다", "version"),
+    ("접수번호 {N} 확인했습니다", "order"),
+    ("우편번호 {N} 입니다", "postcode"),
+    ("출석 인원은 {N}명입니다", "count"),
+    ("예산은 {N}원으로 잡혔습니다", "money"),
+]
+
+DISTRACTORS_EN = [
+    ("Order {N} was received today", "order"),
+    ("The meeting is on {N}", "date_en"),
+    ("The invoice total was {N} KRW", "money"),
+    ("Document {N} is attached", "docnum"),
+    ("Stock count came to {N} units", "count"),
+    ("Version {N} shipped last week", "version"),
+    ("Reference {N} was logged", "order"),
+    ("The postcode is {N}", "postcode"),
+    ("Attendance was {N} people", "count"),
+    ("The budget was set at {N}", "money"),
+]
+
+
+def distractor_number(kind: str, rng: random.Random) -> str:
+    """A number that is emphatically not PII, in a shape that invites confusion.
+
+    `order` is deliberately RRN-shaped — eight digits, a hyphen, four more — and
+    `postcode` is deliberately address-adjacent. A negative that looks nothing
+    like a positive is free to classify and teaches the model nothing.
+    """
+    if kind == "order":
+        return f"2026{rng.randint(1, 12):02d}{rng.randint(1, 28):02d}-{rng.randrange(10000):04d}"
+    if kind == "date_ko":
+        return f"2026년 {rng.randint(1, 12)}월 {rng.randint(1, 28)}일 {rng.randint(9, 18)}시"
+    if kind == "date_en":
+        month = ["January", "February", "March", "April", "May", "June", "July",
+                 "August", "September", "October", "November", "December"][rng.randrange(12)]
+        return f"{rng.randint(1, 28)} {month} 2026 at {rng.randint(9, 18)}:{rng.randrange(60):02d}"
+    if kind == "money":
+        return f"{rng.randint(1, 9)},{rng.randrange(1000):03d},{rng.randrange(1000):03d}"
+    if kind == "docnum":
+        return f"2026-{rng.randrange(10000):04d}"
+    if kind == "count":
+        return str(rng.randint(2, 9999))
+    if kind == "version":
+        return f"{rng.randint(1, 9)}.{rng.randrange(100)}.{rng.randrange(1000)}"
+    if kind == "postcode":
+        return f"{rng.randrange(100000):05d}"
+    raise ValueError(f"unknown distractor kind {kind!r}")
+
 # Index groups. TRAIN_SCAFFOLDS is what a widened run trains on; SHIPPED_SCAFFOLDS
 # reproduces the two-frame configuration the first reported model was trained on,
 # so the two can be compared on identical held-out frames.
@@ -534,6 +604,24 @@ class Synthesiser:
         district = rng.choice(DISTRICTS)
         value = f"{province} {district} {rng.choice(self.pools.roads)} {rng.randint(1, 200)}"
         return self._place(self._scaffold("hard_addr"), "{X}", value, "ADDRESS", "ko")
+
+    def distractor(self) -> Example:
+        """A sentence with numbers in it and no PII at all.
+
+        Returns zero spans on purpose. Every prediction made here is a false
+        positive, which is the only way precision can be measured honestly —
+        an evaluation set in which every sentence contains an entity cannot
+        penalise a model for over-firing.
+        """
+        korean = self.rng.random() < 0.6
+        pool = DISTRACTORS_KO if korean else DISTRACTORS_EN
+        allowed = [pool[i] for i in self.scaffold_indices if i < len(pool)]
+        frame, kind = self.rng.choice(allowed)
+        text = frame.replace("{N}", distractor_number(kind, self.rng))
+        return Example(text=normalise(text), spans=[], bucket="ko" if korean else "en")
+
+    def distractors(self, n: int) -> list[Example]:
+        return [self.distractor() for _ in range(n)]
 
     # --- driver ------------------------------------------------------------
 

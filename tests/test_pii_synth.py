@@ -12,6 +12,8 @@ from pii.encoding import decode, encode
 from pii.schema import bio_to_spans, normalise, presplit, spans_to_bio
 from pii.synth import (
     AGNOSTIC_KO_ID,
+    DISTRACTORS_EN,
+    DISTRACTORS_KO,
     GEN_SCAFFOLDS,
     SCAFFOLDS,
     SHIPPED_SCAFFOLDS,
@@ -213,6 +215,63 @@ class TestTypeAgnosticFrames:
         widened = [SCAFFOLDS["ko_rrn"][i] for i in TRAIN_SCAFFOLDS]
         assert not any(f in AGNOSTIC_KO_ID for f in shipped), "the control must see no agnostic frame"
         assert any(f in AGNOSTIC_KO_ID for f in widened), "the variant must see some"
+
+
+class TestDistractors:
+    """Sentences with numbers and no PII.
+
+    Every sentence the generator made used to contain an entity, so the model had
+    never seen a number it should ignore — visible as Korean PHONE recall 1.000
+    against precision 0.399. These must stay genuinely negative, and must stay
+    confusable, or they teach nothing.
+    """
+
+    def test_distractors_carry_no_spans(self, train_pools):
+        synth = Synthesiser(train_pools, seed=2)
+        assert all(e.spans == [] for e in synth.distractors(80))
+
+    def test_distractors_are_confusable_with_the_real_types(self, train_pools):
+        """A negative that looks nothing like a positive is free to get right."""
+        import re
+
+        texts = [e.text for e in Synthesiser(train_pools, seed=4).distractors(300)]
+        assert any(re.search(r"\d{8}-\d{4}", t) for t in texts), "none resembles a hyphenated identifier"
+
+    def test_no_distractor_is_card_shaped(self, train_pools):
+        """A 16-digit Luhn-valid negative would teach the model to miss real cards."""
+        import re
+
+        for text in (e.text for e in Synthesiser(train_pools, seed=5).distractors(400)):
+            digits = re.sub(r"\D", "", text)
+            assert len(digits) < 16, f"{text!r} carries a card-length digit run"
+
+    def test_no_distractor_contains_an_actual_entity(self, train_pools):
+        """Guards against a 'negative' that quietly holds a phone number."""
+        import re
+
+        for text in (e.text for e in Synthesiser(train_pools, seed=6).distractors(400)):
+            assert not re.search(r"01[016-9]-?\d{3,4}-?\d{4}", text), f"{text!r} contains a mobile number"
+            assert "@" not in text, f"{text!r} contains an email"
+
+    def test_numbers_vary_rather_than_repeating_a_dozen_fixed_strings(self, train_pools):
+        """Fixed literals would be memorised as strings instead of taught as a shape."""
+        texts = {e.text for e in Synthesiser(train_pools, seed=7).distractors(300)}
+        assert len(texts) > 150, f"only {len(texts)} distinct negatives in 300 draws"
+
+    def test_distractors_are_partitioned_like_the_scaffolds(self):
+        """Compared on *frames*, not rendered text.
+
+        Once the numbers are randomised two rendered sentences essentially never
+        collide, so comparing text would pass even if both halves drew from the
+        same frame. This test was briefly written that way and proved nothing.
+        """
+        for group_a, group_b in ((TRAIN_SCAFFOLDS, GEN_SCAFFOLDS),
+                                 (TRAIN_SCAFFOLDS, TEST_SCAFFOLDS),
+                                 (GEN_SCAFFOLDS, TEST_SCAFFOLDS)):
+            for pool in (DISTRACTORS_KO, DISTRACTORS_EN):
+                a = {pool[i][0] for i in group_a if i < len(pool)}
+                b = {pool[i][0] for i in group_b if i < len(pool)}
+                assert not (a & b), f"distractor frames shared between {group_a} and {group_b}: {a & b}"
 
 
 class TestCoverageAndDeterminism:

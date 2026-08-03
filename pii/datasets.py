@@ -24,6 +24,10 @@ from dataclasses import dataclass
 from pii.corpora import quarantine
 from pii.synth import GEN_SCAFFOLDS, TEST_SCAFFOLDS, TRAIN_SCAFFOLDS, Pools, Synthesiser
 
+# Share of every evaluation set that contains numbers but no PII. Fixed, and not
+# a per-configuration knob, so precision stays comparable across experiments.
+DISTRACTOR_RATIO = 0.15
+
 
 @dataclass
 class Split:
@@ -48,6 +52,7 @@ def build(
     corpus_rows: list | None = None,
     train_scaffolds=TRAIN_SCAFFOLDS,
     n_test: int = 800,
+    train_distractors: int = 0,
 ) -> dict[str, Split]:
     """Build train and the evaluation splits.
 
@@ -66,17 +71,30 @@ def build(
     switched_synth = Synthesiser(gen_pools, seed=seed + 3, scaffold_indices=GEN_SCAFFOLDS)
     test_synth = Synthesiser(test_pools, seed=seed + 4, scaffold_indices=TEST_SCAFFOLDS)
 
+    def with_distractors(synth, n: int) -> list:
+        """Positives plus a fixed share of sentences containing no PII.
+
+        Every evaluation set gets these, unconditionally and in the same
+        proportion, whatever the training configuration. Without them precision
+        cannot be measured: a set in which every sentence contains an entity
+        never penalises a model for firing on a number it should have ignored.
+        """
+        return synth.generate(n) + synth.distractors(round(n * DISTRACTOR_RATIO))
+
     splits = {
-        "train": Split("train", train_synth.generate(n_train)),
+        "train": Split(
+            "train",
+            train_synth.generate(n_train) + train_synth.distractors(train_distractors),
+        ),
         "dev": Split(
             "dev",
-            dev_synth.generate(n_dev),
+            with_distractors(dev_synth, n_dev),
             optimistic=True,
             note="Same pools and scaffolds as training. Measures memorisation as much as skill.",
         ),
         "gen": Split(
             "gen",
-            gen_synth.generate(n_gen),
+            with_distractors(gen_synth, n_gen),
             note="Held-out entity pools and held-out scaffolds. Used to choose between "
                  "configurations, so it is a development set — not an untouched one.",
         ),
@@ -87,7 +105,7 @@ def build(
         ),
         "test": Split(
             "test",
-            test_synth.generate(n_test),
+            with_distractors(test_synth, n_test),
             note="A third pool partition and a third scaffold group, disjoint from both training "
                  "and GEN. Scored once, at the end; nothing was tuned against it.",
         ),

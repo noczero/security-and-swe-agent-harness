@@ -109,6 +109,11 @@ def main() -> None:
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
     parser.add_argument("--skip-determinism", action="store_true")
     parser.add_argument(
+        "--eval-only",
+        action="store_true",
+        help="load --weights and score them without training. Lets several configurations be\n             compared on identical evaluation sets without paying for a retrain each time.",
+    )
+    parser.add_argument(
         "--train-scaffolds",
         default=",".join(str(i) for i in TRAIN_SCAFFOLDS),
         help="comma-separated scaffold indices training may use; '0,1' reproduces the shipped model",
@@ -119,6 +124,8 @@ def main() -> None:
         help="also score the untouched TEST set. Nothing should be tuned against it, so this is "
              "opt-in: it is meant to be run once, on the configuration already chosen.",
     )
+    parser.add_argument("--train-distractors", type=int, default=0,
+                        help="sentences with numbers but no PII, appended to training")
     parser.add_argument("--label", default="", help="name for this run, recorded in metrics.json")
     args = parser.parse_args()
 
@@ -143,6 +150,7 @@ def main() -> None:
         seed=args.seed,
         corpus_rows=corpus_rows or None,
         train_scaffolds=train_scaffolds,
+        train_distractors=args.train_distractors,
     )
     for name, split in splits.items():
         log(f"split {name}: {len(split)} examples")
@@ -162,34 +170,41 @@ def main() -> None:
         log(f"  GEN coincides with {len(coincidences)} name(s) occurring in the public corpus "
             f"rows: {coincidences} — reported, not removed (see leakage_report)")
 
-    tokenizer = pii_model.load_tokenizer()
-    # Seeded here, not only inside train(): the classification head is randomly
-    # initialised at construction, so a seed applied afterwards leaves the single
-    # most consequential random draw of the run unpinned.
-    pii_model.pin_seeds(args.seed)
-    model = pii_model.build_model(device=device)
-
     train_set = training_examples(splits)
-    log(f"\ntraining on {len(train_set)} examples ...")
-    stats = pii_model.train(
-        model,
-        tokenizer,
-        train_set,
-        device=device,
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        learning_rate=args.learning_rate,
-        seed=args.seed,
-        log=log,
-    )
-    log(f"trained {stats.steps} steps in {stats.seconds / 60:.1f} min "
-        f"({stats.seconds / stats.steps * 1000:.0f} ms/step, final loss {stats.final_loss:.4f})")
-    if stats.peak_mps_gb:
-        log(f"peak MPS driver allocation: {stats.peak_mps_gb:.2f} GB")
 
-    args.weights.mkdir(parents=True, exist_ok=True)
-    pii_model.save(model, tokenizer, args.weights)
-    log(f"weights saved to {rel(args.weights)}")
+    if args.eval_only:
+        if not args.weights.exists():
+            raise SystemExit(f"--eval-only needs trained weights; nothing at {args.weights}")
+        log(f"\nevaluation only — loading {rel(args.weights)}, not training")
+        model, tokenizer = pii_model.load_trained(args.weights, device=args.eval_device)
+        stats = None
+    else:
+        tokenizer = pii_model.load_tokenizer()
+        # Seeded here, not only inside train(): the classification head is randomly
+        # initialised at construction, so a seed applied afterwards leaves the single
+        # most consequential random draw of the run unpinned.
+        pii_model.pin_seeds(args.seed)
+        model = pii_model.build_model(device=device)
+        log(f"\ntraining on {len(train_set)} examples ...")
+        stats = pii_model.train(
+            model,
+            tokenizer,
+            train_set,
+            device=device,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            seed=args.seed,
+            log=log,
+        )
+        log(f"trained {stats.steps} steps in {stats.seconds / 60:.1f} min "
+            f"({stats.seconds / stats.steps * 1000:.0f} ms/step, final loss {stats.final_loss:.4f})")
+        if stats.peak_mps_gb:
+            log(f"peak MPS driver allocation: {stats.peak_mps_gb:.2f} GB")
+
+        args.weights.mkdir(parents=True, exist_ok=True)
+        pii_model.save(model, tokenizer, args.weights)
+        log(f"weights saved to {rel(args.weights)}")
 
     model = model.to(args.eval_device)
     reports: dict[str, Report] = {}
@@ -207,7 +222,7 @@ def main() -> None:
             f"({report.overall.gold} gold spans, {per_sentence:.1f} ms/sentence)")
 
     determinism: dict = {}
-    if not args.skip_determinism:
+    if not args.skip_determinism and stats is not None:
         log("\nmeasuring determinism ...")
         probe_texts = [e.text for e in splits["gen"].examples[:16]]
         determinism["forward_eval_device"] = pii_model.forward_determinism(
@@ -244,11 +259,12 @@ def main() -> None:
             "sizes": {name: len(split) for name, split in splits.items()},
             "corpus_limit": args.corpus_limit,
             "train_scaffolds": list(train_scaffolds),
+            "train_distractors": args.train_distractors,
             "label": args.label,
             "scored_test": args.score_test,
         },
         "environment": environment(),
-        "training": stats.as_dict(),
+        "training": stats.as_dict() if stats else None,
         "determinism": determinism,
         "evaluation": {name: as_dict(report) for name, report in reports.items()},
         "eval_ms_per_sentence": latencies,
@@ -282,13 +298,20 @@ def build_report(metrics: dict, reports: dict[str, Report], splits: dict) -> str
     if "dev" in reports and "gen" in reports:
         gap = reports["dev"].micro_f1 - reports["gen"].micro_f1
 
+    training = metrics["training"]
+    headline = (
+        f"`{pii_model.BASE_MODEL}`, seed {metrics['config']['seed']}, "
+        f"trained on {training['n_examples']} examples "
+        f"({training['epochs']} epochs, {training['steps']} steps) "
+        f"in {training['seconds'] / 60:.1f} min on {training['device']}."
+        if training
+        else f"`{pii_model.BASE_MODEL}`, seed {metrics['config']['seed']} — **evaluation only**, "
+             "scoring previously trained weights."
+    )
     lines = [
         "# PII tagger — training run",
         "",
-        f"`{pii_model.BASE_MODEL}`, seed {metrics['config']['seed']}, "
-        f"trained on {metrics['training']['n_examples']} examples "
-        f"({metrics['training']['epochs']} epochs, {metrics['training']['steps']} steps) "
-        f"in {metrics['training']['seconds'] / 60:.1f} min on {metrics['training']['device']}.",
+        headline,
         "",
         "## Sets, and what each one is worth",
         "",
@@ -383,7 +406,7 @@ def build_report(metrics: dict, reports: dict[str, Report], splits: dict) -> str
         "## Cost",
         "",
         f"- Wall clock: **{metrics['wall_clock_seconds'] / 60:.1f} min** end to end",
-        f"- Peak MPS driver allocation: **{metrics['training'].get('peak_mps_gb')} GB**",
+        f"- Peak MPS driver allocation: **{training.get('peak_mps_gb') if training else 'n/a'} GB**",
         f"- Peak process RSS: **{metrics['peak_process_rss_gb']} GB**",
         f"- CPU inference: " + ", ".join(f"{v} ms/sentence on `{k}`" for k, v in metrics["eval_ms_per_sentence"].items()),
         "",
