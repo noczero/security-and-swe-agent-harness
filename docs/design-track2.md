@@ -237,6 +237,30 @@ Before optimisation the baseline **beat** us on the relaxed metric on two of thr
 longer does, so some genuine detection was bought along the way. The shape of the result is
 unchanged though: mostly a correctly-bounded detector rather than a better one.
 
+## What the model outputs
+
+Full contract, JSON schema and worked examples: [`results/pii-v2/OUTPUT.md`](../results/pii-v2/OUTPUT.md).
+
+For each input string: the **NFC-normalised text**, zero or more **non-overlapping spans** with
+exact `[start, end)` offsets into that text, and a **redacted** copy with each span replaced by
+`[LABEL]`. Seven labels, no others. No confidence scores — the operating point is plain argmax.
+
+The path from logits to that output has three places where offsets can drift, so it is worth
+stating rather than summarising as "the model returns spans":
+
+1. **NFC once, at ingest.** Every offset refers to this string, not to what the caller passed in.
+2. **Pre-split into units** — one per Hangul syllable — each carrying its own `(start, end)`. The
+   text itself is never modified.
+3. **Argmax the first subword of each unit**, which is the position the loss supervised.
+4. **Decode BIO from unit offsets**, never from the tokenizer. Reading spans from
+   `return_offsets_mapping` scored a known-correct model 0/6 in testing, because XLM-R emits a lone
+   `▁` whose offset points at the *following* character.
+5. **Resolve overlaps** — longest wins, then schema priority. Output spans never overlap.
+6. **Redact right-to-left**, so a placeholder of a different length cannot invalidate later offsets.
+
+Deliberately absent from the output: confidence scores, nested spans, any type outside the seven,
+and any notion of document structure. The first of those is the one that matters most — see below.
+
 ## The precision/recall trade-off, and why the shipped balance is not the right one
 
 The model is trained and reported against **balanced F1**, which weights a false positive and a

@@ -156,10 +156,20 @@ uv run --frozen python scripts/redact.py --weights models/pii-xlmr-v2 \
   -> [PER]는 [PHONE] 로 연락 주세요
      [  0:3  ] PER      김철수
      [  5:18 ] PHONE    010-2345-6789
+
+주문번호 20260803-1147 로 접수되었습니다
+  -> 주문번호 20260803-1147 로 접수되었습니다        <- correctly finds nothing
 ```
 
-Note the particle: the span stops at `김철수` and `는` survives redaction. Korean particles attach
-with no space, so this is the whole difficulty of the task in one line.
+For each input the model returns the **NFC-normalised text**, zero or more **non-overlapping spans**
+with exact `[start, end)` offsets into that text, and a **redacted** copy with each span replaced by
+`[LABEL]`. No confidence scores — the operating point is plain argmax. Full contract, JSON schema
+and the logits-to-spans path: [`results/pii-v2/OUTPUT.md`](results/pii-v2/OUTPUT.md).
+
+Two things in that output. The span stops at `김철수` and the particle `는` survives redaction —
+Korean particles attach with no space, which is the whole difficulty of the task in one line. And
+`20260803-1147` is an order number shaped exactly like an RRN; the model leaves it alone, which it
+did not do before negatives were added to training.
 
 **The trained weights are not committed** — a full fine-tune is a single 1.1 GB safetensors file
 and GitHub rejects anything over 100 MB. The training command regenerates it exactly, and
@@ -196,7 +206,7 @@ the training that produced it is not.
 - [`results/pii-experiments/OPTIMISATION.md`](results/pii-experiments/OPTIMISATION.md) — what moved the number, what did not, and the measured noise floor
 - [`results/pii-experiments/COMPARISON.md`](results/pii-experiments/COMPARISON.md) — the seven configurations, per entity type
 - [`results/pii-experiments/TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md) — why `test` reads higher than `gen`, and that it was observed once
-- [`results/pii/REDACTION.md`](results/pii/REDACTION.md) — CLI output plus the offline and CPU-only verifications
+- [`results/pii-v2/OUTPUT.md`](results/pii-v2/OUTPUT.md) — **what the model outputs**: the contract, the JSON schema, how a span is produced, and the offline / CPU-only verifications
 - [`results/pii-v2/metrics.json`](results/pii-v2/metrics.json) · [`results/pii-v2/data_manifest.json`](results/pii-v2/data_manifest.json) — machine-readable, including which corpus rows were held out
 - [`results/pii/`](results/pii/) — the first model, kept because its numbers are quoted as the before
 
