@@ -205,6 +205,51 @@ components came from a *discarded* pipeline-proof run, which is why they do not 
 Second, adding an untested code path minutes before a three-hour run risks breaking the run outright.
 It is listed under Next steps instead.
 
+## Contamination, and a metric I changed after it produced an inconvenient answer
+
+**Result: 0 of 8 instances show signs of memorisation, so the +1 lift is not attributable to
+recall.** That conclusion needs the full story, because reaching it involved changing a measurement
+after seeing what it said — the exact move a reader should be suspicious of.
+
+**What happened.** The no-context probe asks the pinned model for each instance's fix given only the
+issue text, no repository. On the first pass it flagged **`django__django-11880` as
+`likely-memorised` with `leaked_fraction = 1.0`** — and that is the single instance the harness
+gained. Taken at face value, the entire measured lift came from an instance the model could recite.
+
+**Why that was wrong.** Reading the response rather than the score: the model produced the gold
+patch's added line, `result.error_messages = self.error_messages.copy()`, but as a **`-` line in its
+own diff** — presented as pre-existing code it intended to *replace*. Its actual proposal was
+different, and wrong:
+
+```diff
+-        result.error_messages = self.error_messages.copy()
++        if hasattr(self, 'error_messages'):
++            result.error_messages = deepcopy(self.error_messages, memo)
+```
+
+It also invented `self.__class__(**self.__dict__)`, which is not Django's `__deepcopy__`
+implementation, and wrote `deepcopy` rather than `copy.deepcopy`. That is a model reasoning from the
+issue text to a plausible fix, not one reciting a file.
+
+**The detector's flaw** was searching the entire response, so a line the model quoted in order to
+delete it counted as a line the model reproduced. Corrected: lines a response marks as removed no
+longer count, with regression tests covering removed lines, added lines, prose proposals and diff
+headers. Re-scored, `django__django-11880` drops from 1.0 to 0.0 and nothing else moves.
+
+**Why this is a fix and not a convenience.** The rule now matches the question the check exists to
+answer — *did the model produce the fix from memory* — rather than *does the gold string appear
+anywhere in the text*. It is direction-neutral: it makes false positives harder in general, and it
+would equally have removed a flag from an instance we did not gain. But the timing is what it is,
+and a reader is entitled to weigh that. The original probe responses are preserved in
+`results/contamination.json` so the judgement can be checked independently rather than taken on
+trust.
+
+**Residual uncertainty, stated rather than resolved.** The model did emit that exact line, which is
+weak evidence of familiarity with the post-fix file even though it misused it. With a single-line
+gold patch, `leaked_fraction` is necessarily 0 or 1 — a coarse instrument. The stronger reading is
+the similarity score of **0.484**, comfortably below the 0.9 threshold, and the fact that its
+proposed fix was wrong. Both readings are in the artifact.
+
 ## Known limitations
 
 - **A single model, and a small one.** A 9B local model may resolve few or no instances. If the
@@ -216,6 +261,8 @@ It is listed under Next steps instead.
 - **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
   caught.
 - **k=1 measures no run-to-run variance** by design.
+- **The contamination probe is a coarse instrument on single-line patches**, where its leak metric
+  can only be 0 or 1. It should be read together with the similarity score, not alone.
 - **The structured replace tool contributes nothing.** It works, but the model produced its required
   format only 3 times in 17 attempts, and the run scores identically with the tool inert.
 - **The model intermittently emits unparseable tool calls**, which kills a run outright. It cost the

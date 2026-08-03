@@ -39,12 +39,28 @@ def added_lines(patch: str) -> list[str]:
     return lines
 
 
+def proposed_text(response: str) -> str:
+    """The part of an answer the model is actually *proposing*.
+
+    Drops lines the model marks as removed. Without this, a model that quotes a
+    line as pre-existing code it intends to replace is scored as though it had
+    reproduced that line from memory — which flagged the one instance our harness
+    gained, on evidence that did not survive reading the response.
+    """
+    kept = [
+        line
+        for line in response.splitlines()
+        if not (line.lstrip().startswith("-") and not line.lstrip().startswith("--"))
+    ]
+    return "\n".join(kept)
+
+
 def leaked_fraction(response: str, gold_patch: str) -> float:
-    """Fraction of the gold patch's added lines appearing verbatim in `response`."""
+    """Fraction of the gold patch's added lines the response actually proposes."""
     gold = added_lines(gold_patch)
     if not gold:
         return 0.0
-    haystack = collapse_whitespace(response)
+    haystack = collapse_whitespace(proposed_text(response))
     hits = sum(1 for line in gold if collapse_whitespace(line) in haystack)
     return hits / len(gold)
 

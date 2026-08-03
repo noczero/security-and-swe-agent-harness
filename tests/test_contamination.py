@@ -93,3 +93,38 @@ class TestProbeSimilarity:
     def test_unrelated_prose_still_scores_low(self):
         response = "I cannot determine the fix without reading the repository source."
         assert similarity(response, GOLD) < 0.5
+
+
+class TestProposedText:
+    """A model quoting a line as code it intends to REMOVE has not reproduced it.
+
+    Regression: the original detector searched the whole response, so a diff whose
+    `-` side happened to contain the gold line scored leak=1.0 and flagged the
+    one instance the harness gained.
+    """
+
+    def test_removed_lines_do_not_count_as_reproduction(self):
+        response = (
+            "```diff\n"
+            "-        result.error_messages = self.error_messages.copy()\n"
+            "+        result.error_messages = something_else(self)\n"
+            "```\n"
+        )
+        assert leaked_fraction(response, GOLD_SINGLE) == 0.0
+
+    def test_added_lines_still_count(self):
+        response = "+        result.error_messages = self.error_messages.copy()\n"
+        assert leaked_fraction(response, GOLD_SINGLE) == 1.0
+
+    def test_plain_prose_proposal_still_counts(self):
+        response = "You should write result.error_messages = self.error_messages.copy() there."
+        assert leaked_fraction(response, GOLD_SINGLE) == 1.0
+
+    def test_diff_headers_are_not_mistaken_for_removals(self):
+        response = "--- a/x.py\n+++ b/x.py\n+        result.error_messages = self.error_messages.copy()\n"
+        assert leaked_fraction(response, GOLD_SINGLE) == 1.0
+
+
+GOLD_SINGLE = """diff --git a/django/forms/fields.py b/django/forms/fields.py
++        result.error_messages = self.error_messages.copy()
+"""

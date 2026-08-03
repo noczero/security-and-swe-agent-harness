@@ -58,6 +58,17 @@ So **the measured +1 comes from loop detection and verifier-gated submission.** 
 rather than left implicit, because "four components, +1 lift" would imply a contribution the
 evidence does not support.
 
+### Contamination
+
+**0 of 8 instances show signs of memorisation**, so the +1 is not attributable to recall.
+
+Reaching that took correcting the detector *after* it flagged the one instance we gained — the model
+had quoted the gold line as code it intended to **delete**, and the check counted quoting as
+reproducing. The correction, the original flag, the reasoning, and the residual uncertainty are all
+set out in the [design doc](docs/design-track3.md#contamination-and-a-metric-i-changed-after-it-produced-an-inconvenient-answer);
+raw probe responses are in `results/contamination.json` so the judgement can be checked rather than
+taken on trust.
+
 ## Reproduce
 
 ```bash
