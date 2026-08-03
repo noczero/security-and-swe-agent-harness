@@ -82,7 +82,30 @@ NFKC turns `㈜한국` from 3 characters into 5, shifting every later offset by 
 not assumed. Input is NFC-normalised once at ingest and offsets are defined against that string —
 including in the redaction CLI's output.
 
-### The four evaluation sets
+### Sentences that contain no PII at all
+
+Every sentence the generator originally produced contained an entity. The consequence stayed
+invisible until it was measured: the model had **never seen a number it was supposed to leave
+alone**, and the evaluation could never charge it for firing on one. Korean `PHONE` scored recall
+1.000 against precision 0.399.
+
+Two kinds of negative now exist, both shaped to be *confusable* — one that looks nothing like a
+positive is free to classify and teaches nothing:
+
+- **Numeric** — order numbers deliberately RRN-shaped (`20260803-1147`), postcodes deliberately
+  address-adjacent, plus dates, money, versions and counts. Nothing is card-shaped: a 16-digit
+  Luhn-valid negative would teach the model to miss real cards, and a test asserts it stays that
+  way. The numbers are generated per example rather than fixed, so 300 draws yield more than 150
+  distinct sentences instead of a dozen memorised strings.
+- **Prose** — ordinary sentences with no PII and no digits. Built to fix a measured failure (the
+  model called 교육 an organisation in 34 held-out sentences), then **found not to help**, so it
+  ships off by default. Reasoning and numbers in
+  [the optimisation write-up](results/pii-experiments/OPTIMISATION.md).
+
+**15% of every evaluation set** is negatives — fixed, not a per-configuration knob, so precision
+stays comparable across experiments.
+
+### The evaluation sets
 
 The easy path — hold out a slice of the training generator — measures how well the model
 memorised our templates. The pipeline proof did exactly that and scored a **perfect F1**, which
@@ -96,6 +119,31 @@ straight from training. Written down as "held-out generators", it had been false
 
 `dev` is kept and reported precisely because it is the optimistic number — the **dev-to-gen gap**
 is a finding about the data, and burying it would hide the most useful thing the evaluation says.
+
+**There are three partitions, not two.** `gen` was used to diagnose why the first model failed,
+which makes it a development set from that moment on — tuning against it and then reporting it
+would be the same self-deception `dev` exists to expose. Entity pools and the ten sentence frames
+per type are therefore split three ways (frames 0–5 training, 6–7 `gen`, 8–9 `test`), and `test`
+sits behind an explicit flag so it cannot be consumed by accident. Its own caveats are recorded in
+[`TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md), including that it has
+been observed once and that it is probably *easier* than `gen`.
+
+Some frames carry **no cue to the entity's type at all**, and RRN, PHONE and CARD share those
+frames verbatim at matching indices. Inside one, the only thing that can assign a label is the
+value's own structure. The sharing is the entire mechanism — if the frames differed per type they
+would simply become the new cue — so a test asserts they stay identical.
+
+### A hazard in the corpus quarantine
+
+`quarantine()` shuffles whatever list it is handed, so the held-out slice depends on the **whole
+list**, not on stable per-row identity. Two runs that load different numbers of corpus rows produce
+held-out slices that are **not nested**: a row quarantined out of one sits inside the other's
+training set.
+
+This is not hypothetical. Scoring a model trained with 4,563 corpus rows against a REAL set built
+from 2,260 put **375 of that set's 452 rows — 83% — inside the model's own training data**, and
+inflated its score by 0.13. Training now records its corpus row count beside the weights, and the
+evaluation refuses to run when the two disagree.
 
 ---
 
