@@ -47,11 +47,129 @@ Two asymmetries are deliberate and both are consequences of what public data exi
 - **RRN, PHONE and ADDRESS are Korean-only.** They are Korean-format entities; there is no
   English counterpart in scope.
 - **Only PER and ORG come from real text.** Every other type is fully synthetic, because a
-  lawful corpus of real ones does not exist — see §4.
+  lawful corpus of real ones does not exist — see §5.
 
 ---
 
-## 2. How it was built
+## 2. What the rows actually look like
+
+Everything below is real output, not illustration. Regenerate it any time:
+
+```bash
+uv run --frozen python scripts/show_examples.py            # generated rows + the encoding
+uv run --frozen python scripts/show_examples.py --corpus   # also fetch real corpus rows
+```
+
+### Training positives — our generator
+
+Each row is one sentence plus exact character offsets. Note the Korean spans **stop before the
+particle**: `원훈해는` is name + topic particle, and the gold span is the three characters.
+
+| generated text | gold |
+| --- | --- |
+| `원훈해는 내일 출장을 갑니다` | `PER='원훈해'` @0:3 |
+| `주민등록번호 080102-2317113 확인 부탁드립니다` | `RRN='080102-2317113'` @7:21 |
+| `다음 정보를 확인해 주세요: 831220-2816742` | `RRN='831220-2816742'` @16:30 |
+| `긴급 시 010-9334-7217 전화하세요` | `PHONE='010-9334-7217'` @5:18 |
+| `사무실이 충청북도 청주시 삼성동 725-33에 이전했습니다` | `ADDRESS='충청북도 청주시 삼성동 725-33'` @5:24 |
+| `카드번호 5514-5061-2310-0772 입력해 주세요` | `CARD='5514-5061-2310-0772'` @5:24 |
+| `동양건설 대학교 신규 계약을 체결했습니다` | `ORG='동양건설 대학교'` @0:8 |
+| `Add anna5@example.org to the distribution list` | `EMAIL='anna5@example.org'` @4:21 |
+| `The reviewer assigned was Peter Brown last week` | `PER='Peter Brown'` @26:37 |
+| `책임자 김호연이 Sarah Lewis 확인했습니다` | `PER='김호연'` @4:7 · `PER='Sarah Lewis'` @9:20 |
+| `정지은은 보고서를 읽었습니다` | `PER='정지은'` @0:3 — **hard negative** |
+
+The last row is the point of the whole particle design. `정지은` ends in the syllable `은`, and the
+topic particle is *also* `은`, so the sentence reads `정지은` + `은`. A model that learned "trim a
+trailing 은" would be wrong here; one that learned "keep it" would be wrong on `김철수는`. Both
+appear in training, so the boundary has to be learned rather than guessed.
+
+Rows two and three show the same entity type in a **cued** frame and a **type-agnostic** one. The
+second carries no hint at all — RRN, PHONE and CARD all share that exact sentence — so only the
+digits' structure can assign the label.
+
+### Training negatives — no PII at all
+
+| generated text | gold |
+| --- | --- |
+| `주문번호 20260116-5856 로 접수되었습니다` | *(none)* |
+| `Order 20260120-1226 was received today` | *(none)* |
+| `총 결제 금액은 7,456,255원입니다` | *(none)* |
+| `회의는 2026년 5월 12일 17시 입니다` | *(none)* |
+| `버전 5.40.139 로 업데이트했습니다` | *(none)* |
+
+The order numbers are deliberately shaped like RRNs — eight digits, hyphen, four more. Before these
+existed the model labelled exactly this kind of string as an RRN.
+
+### Held-out sets — different pools *and* different frames
+
+The same generators, drawing from a different third of every entity pool and a different group of
+sentence frames:
+
+| set | generated text | gold |
+| --- | --- | --- |
+| `gen` | `이은은은 교육을 이수했습니다` | `PER='이은은'` |
+| `gen` | `주민등록번호란에 271210-1565689 기입했습니다` | `RRN='271210-1565689'` |
+| `gen` | `발주처는 Acme Corp 입니다` | `ORG='Acme Corp'` |
+| `test` | `한희진은 프로젝트를 맡았습니다` | `PER='한희진'` |
+| `test` | `본인 확인용 주민번호 470404-3611229 제출합니다` | `RRN='470404-3611229'` |
+
+Nothing in these sentences — neither the name nor the frame — appears in training. `이은은은` is the
+hard-negative case again in the held-out pool: a three-syllable name ending in `은`, followed by the
+topic particle `은`.
+
+`gen` and `test` also share nothing with **each other**: different pool thirds, different frames,
+and different random streams, so even the generated identifiers differ. A test asserts it.
+
+### Real corpus rows
+
+| source | text | gold |
+| --- | --- | --- |
+| KLUE-NER | `이번 만남을 토대로 삼성물산 건설부문 대학생기자단 3기는…` | `ORG='삼성물산 건설부문 대학생기자단'` |
+| KLUE-NER | `팀 조연들의 탁월한 연기와 홍금보의 녹슬지않은 관록의 무술!` | `PER='홍금보'` |
+| Few-NERD | `It starred Hicks 's wife , Ellaline Terriss and Edmund Payne .` | `PER='Hicks'` · `PER='Ellaline Terriss'` · `PER='Edmund Payne'` |
+| Few-NERD | `Pakistani scientists and engineers ' working at IAEA became aware…` | `ORG='IAEA'` |
+
+These are the only rows in the dataset containing real people's names, and they come from
+permissively-licensed public NER corpora — not from anything we collected. See §7.
+
+### What the model actually receives
+
+A sentence becomes two things: a list of **tagging units** with BIO tags, then subword ids where
+only each unit's *first* subword is supervised.
+
+```
+raw text : 김철수는 010-2345-6789 로 연락 주세요
+gold     : PER @0:3   PHONE @5:18
+
+step 1 — pre-split into units, one per Hangul syllable
+  units : ['김','철','수','는','010','-','2345','-','6789','로','연','락','주','세','요']
+  BIO   : ['B-PER','I-PER','I-PER','O','B-PHONE','I-PHONE','I-PHONE','I-PHONE','I-PHONE','O',…]
+
+step 2 — tokenize the units; supervise the first subword of each, ignore the rest
+  subword    input_id  label_id  label
+  <s>               0      -100  (ignored)
+  ▁김           8237         1  B-PER
+  ▁철          76433         2  I-PER
+  ▁수           1020         2  I-PER
+  ▁                6         0  O          <- the unit '는', labelled O
+  는             769      -100  (ignored)
+  ▁                6         5  B-PHONE    <- the unit '010'
+  010          76327      -100  (ignored)
+  ▁-              20         6  I-PHONE
+  …
+```
+
+Two things this makes visible. **The particle `는` gets its own unit and is tagged `O`**, which is
+only possible because of the syllable pre-split — without it SentencePiece merges `수는` into one
+token and the correct span cannot be expressed at all.
+
+And the labels often sit on a lone `▁`, because SentencePiece emits one for the space preceding a
+unit. That is harmless here since labels ride on *units*, but it is exactly why tokenizer offsets
+are never trusted: reading spans from `return_offsets_mapping` scored a known-correct model 0/6 in
+testing.
+
+## 3. How it was built
 
 ### The generator
 
@@ -153,7 +271,7 @@ evaluation refuses to run when the two disagree.
 
 ---
 
-## 3. Sources and licences
+## 4. Sources and licences
 
 | source | used for | licence | verified |
 | --- | --- | --- | --- |
@@ -184,11 +302,11 @@ An absence with a reason is evidence; a silent absence looks like an oversight.
 | WikiANN | licence recorded as **unknown** — not something to put in a data card |
 | AI-Hub Korean sets | territorial restriction on export out of Korea |
 | KMOU / NAVER 2018 | NonCommercial, and competition-only (return-or-destroy) terms |
-| **KDPII** | see §4 — a contamination decision, not a licence one |
+| **KDPII** | see §5 — a contamination decision, not a licence one |
 
 ---
 
-## 4. Contamination risk, and how it was contained
+## 5. Contamination risk, and how it was contained
 
 The brief says plainly: **"Please do not train on any data resembling our evaluation set."** We
 cannot see that set, so this is about knowing where the risk concentrates.
@@ -253,7 +371,7 @@ instead of by row would fix this, and would be the right thing to do next.
 
 ---
 
-## 5. Known failure modes and limitations
+## 6. Known failure modes and limitations
 
 Stated as limitations rather than omitted.
 
@@ -289,7 +407,7 @@ Stated as limitations rather than omitted.
 
 ---
 
-## 6. A research-hygiene incident, recorded
+## 7. A research-hygiene incident, recorded
 
 Early in this work, a research agent tasked with finding Korean PII formats **harvested real
 contact data from roughly 74 live Korean websites** — names, phone numbers and addresses of real
@@ -308,7 +426,7 @@ constructed from documented rules — which is how every value in this dataset w
 
 ---
 
-## 7. Intended use, and use it is not fit for
+## 8. Intended use, and use it is not fit for
 
 **Intended:** training and evaluating a span tagger for the seven types above, on
 sentence-length English, Korean and code-switched text, run on-premises with no external API.
@@ -326,4 +444,4 @@ recall, since a missed RRN is a disclosure and a false positive is an inconvenie
 [design doc](docs/design-track2.md) for that trade-off in full.
 
 **Also not fit for:** any claim about the seven types over documents, forms, adversarial input, or
-name distributions wider than §5.1 describes.
+name distributions wider than §6.1 describes.

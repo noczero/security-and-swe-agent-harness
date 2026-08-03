@@ -140,6 +140,9 @@ uv run --frozen python scripts/train_pii.py \
 # compare training configurations on identical eval sets (refuses if they differ)
 uv run --frozen python scripts/compare_pii_runs.py results/pii-experiments/rescored-*
 
+# see actual rows from the dataset, and what the model receives  (instant)
+uv run --frozen python scripts/show_examples.py
+
 # the off-the-shelf comparison, head to head          (~12 min, CPU)
 uv run --frozen --group baseline python scripts/baseline_pii.py
 
