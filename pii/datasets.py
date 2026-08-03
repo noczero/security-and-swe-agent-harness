@@ -55,6 +55,7 @@ def build(
     train_distractors: int = 0,
     widen_train_names: bool = False,
     corpus_repeat: int = 1,
+    train_text_distractors: int = 0,
 ) -> dict[str, Split]:
     """Build train and the evaluation splits.
 
@@ -86,7 +87,9 @@ def build(
     splits = {
         "train": Split(
             "train",
-            train_synth.generate(n_train) + train_synth.distractors(train_distractors),
+            train_synth.generate(n_train)
+            + train_synth.distractors(train_distractors)
+            + train_synth.text_distractors(train_text_distractors),
         ),
         "dev": Split(
             "dev",

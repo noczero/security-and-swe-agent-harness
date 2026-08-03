@@ -19,6 +19,8 @@ from pii.synth import (
     GEN_SCAFFOLDS,
     SCAFFOLDS,
     SHIPPED_SCAFFOLDS,
+    TEXT_DISTRACTORS_EN,
+    TEXT_DISTRACTORS_KO,
     TEST_SCAFFOLDS,
     TRAIN_SCAFFOLDS,
     Pools,
@@ -314,6 +316,53 @@ class TestDistractors:
                 a = {pool[i][0] for i in group_a if i < len(pool)}
                 b = {pool[i][0] for i in group_b if i < len(pool)}
                 assert not (a & b), f"distractor frames shared between {group_a} and {group_b}: {a & b}"
+
+
+class TestTextDistractors:
+    """Prose with no PII and no numbers, added to training only.
+
+    The numeric negatives taught that a digit run is not automatically an
+    identifier; they taught nothing about words. The model labelled 교육 as an ORG
+    in 34 held-out sentences — an unfamiliar noun sitting where entities usually
+    sit. These are the fix.
+    """
+
+    def test_they_carry_no_spans(self, train_pools):
+        assert all(e.spans == [] for e in Synthesiser(train_pools, seed=2).text_distractors(60))
+
+    def test_they_contain_no_digits(self, train_pools):
+        """Otherwise they duplicate the numeric negatives instead of adding to them."""
+        for example in Synthesiser(train_pools, seed=3).text_distractors(80):
+            assert not any(c.isdigit() for c in example.text), example.text
+
+    def test_their_vocabulary_avoids_what_is_distinctive_to_the_held_out_sets(self):
+        """Training on the dev set's own distinctive words would be memorisation.
+
+        Compared against tokens that appear in a held-out scaffold and in **no**
+        training scaffold. A word training already contains cannot leak by also
+        appearing here — the earlier version of this test compared against all
+        held-out tokens and flagged ordinary verb endings, which proved nothing.
+        """
+        def tokens(indices):
+            return {w for key in SCAFFOLDS for i in indices if i < len(SCAFFOLDS[key])
+                    for w in SCAFFOLDS[key][i].split()}
+
+        distinctive = tokens(GEN_SCAFFOLDS + TEST_SCAFFOLDS) - tokens(TRAIN_SCAFFOLDS)
+        assert distinctive, "nothing distinguishes the held-out scaffolds — the test is vacuous"
+        for text in TEXT_DISTRACTORS_KO + TEXT_DISTRACTORS_EN:
+            leaked = [w for w in text.split() if w in distinctive]
+            assert not leaked, f"{text!r} borrows {leaked} from a held-out scaffold"
+
+    def test_they_never_reach_an_evaluation_set(self):
+        """Adding them to GEN would change it and void every earlier comparison."""
+        from pii.datasets import build
+
+        plain = build(n_train=100, n_dev=40, n_gen=60, n_switched=40, seed=0)
+        with_text = build(n_train=100, n_dev=40, n_gen=60, n_switched=40, seed=0,
+                          train_text_distractors=40)
+        for split in ("dev", "gen", "switched", "test"):
+            assert [e.text for e in plain[split].examples] == [e.text for e in with_text[split].examples]
+        assert len(with_text["train"]) > len(plain["train"])
 
 
 class TestCoverageAndDeterminism:

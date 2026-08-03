@@ -147,6 +147,8 @@ def main() -> None:
                         help="add extra Korean surnames/given syllables to the TRAINING pool only")
     parser.add_argument("--corpus-repeat", type=int, default=1,
                         help="oversample the corpus training rows; leaves REAL untouched")
+    parser.add_argument("--train-text-distractors", type=int, default=0,
+                        help="prose sentences with no PII and no numbers, training only")
     parser.add_argument("--label", default="", help="name for this run, recorded in metrics.json")
     args = parser.parse_args()
 
@@ -174,6 +176,7 @@ def main() -> None:
         train_distractors=args.train_distractors,
         widen_train_names=args.widen_train_names,
         corpus_repeat=args.corpus_repeat,
+        train_text_distractors=args.train_text_distractors,
     )
     for name, split in splits.items():
         log(f"split {name}: {len(split)} examples")
@@ -285,6 +288,7 @@ def main() -> None:
             "train_distractors": args.train_distractors,
             "widen_train_names": args.widen_train_names,
             "corpus_repeat": args.corpus_repeat,
+            "train_text_distractors": args.train_text_distractors,
             "label": args.label,
             "scored_test": args.score_test,
         },

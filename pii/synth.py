@@ -316,6 +316,48 @@ DISTRACTORS_EN = [
 ]
 
 
+# Sentences with no PII and no numbers either — ordinary prose.
+#
+# The numeric distractors above teach that a digit run is not automatically an
+# identifier. They teach nothing about *words*, and the gap showed: the model
+# labelled 교육 ("education") as an ORG in 34 held-out sentences, because it had
+# never seen an unfamiliar Korean noun sitting where entities usually sit and
+# guessed that an unknown word in that position must be one.
+#
+# **Training only.** Adding these to the evaluation sets would change their
+# contents and break comparability with every run already scored, so they are
+# never generated for DEV, GEN or TEST.
+#
+# The vocabulary here is deliberately disjoint from every scaffold: putting the
+# evaluation set's own nouns into training would be memorising the development
+# set rather than fixing the weakness it revealed.
+TEXT_DISTRACTORS_KO = [
+    "공지 사항을 게시판에 올렸습니다",
+    "예산 심의가 다음 주에 열립니다",
+    "안전 점검 절차를 갱신했습니다",
+    "재고 정리를 마무리했습니다",
+    "품질 기준을 다시 살펴봤습니다",
+    "설비 점검이 완료되었습니다",
+    "발표 자료를 수정했습니다",
+    "규정 개정안을 배포했습니다",
+    "일정 변경을 알려 드립니다",
+    "업무 인수인계를 진행했습니다",
+]
+
+TEXT_DISTRACTORS_EN = [
+    "The notice was posted on the board",
+    "Budget review opens next week",
+    "Safety inspection procedures were updated",
+    "Inventory reconciliation is complete",
+    "Quality thresholds were revisited",
+    "Equipment maintenance has finished",
+    "The presentation deck was revised",
+    "The amended policy circulated internally",
+    "The revised timetable takes effect Monday",
+    "The handover process is underway",
+]
+
+
 def distractor_number(kind: str, rng: random.Random) -> str:
     """A number that is emphatically not PII, in a shape that invites confusion.
 
@@ -656,6 +698,16 @@ class Synthesiser:
 
     def distractors(self, n: int) -> list[Example]:
         return [self.distractor() for _ in range(n)]
+
+    def text_distractor(self) -> Example:
+        """Ordinary prose: no PII, no numbers. Training only — see the note above."""
+        korean = self.rng.random() < 0.6
+        pool = TEXT_DISTRACTORS_KO if korean else TEXT_DISTRACTORS_EN
+        allowed = [pool[i] for i in self.scaffold_indices if i < len(pool)]
+        return Example(text=normalise(self.rng.choice(allowed)), spans=[], bucket="ko" if korean else "en")
+
+    def text_distractors(self, n: int) -> list[Example]:
+        return [self.text_distractor() for _ in range(n)]
 
     # --- driver ------------------------------------------------------------
 
