@@ -1,0 +1,28 @@
+2026-08-03 11:30:21,116 - minisweagent - INFO - Loading dataset princeton-nlp/SWE-Bench_Verified, split test...
+2026-08-03 11:30:26,699 - minisweagent - INFO - Instance filter: 500 -> 8 instances
+2026-08-03 11:30:26,700 - minisweagent - INFO - Running on 8 instances...
+2026-08-03 11:30:26,700 - minisweagent - INFO - Building agent config from specs: ['swebench.yaml', 'agent.step_limit=40', 'model.model_kwargs.temperature=0']
+2026-08-03 11:30:28,052 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-384c3e76 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11790:latest sleep 2h
+2026-08-03 11:30:28,326 - minisweagent.environment - INFO - Started container minisweagent-384c3e76 with ID 69328e26c340001057d64632778c2f7f8e5fde4c4a2c8e7e9617139c0d108c25
+2026-08-03 11:43:42,005 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-11790/django__django-11790.traj.json'
+2026-08-03 11:43:42,011 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-949b8000 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11848:latest sleep 2h
+2026-08-03 11:43:42,254 - minisweagent.environment - INFO - Started container minisweagent-949b8000 with ID b9e3936883600f5a555525d8f6f17e9a03225d9c2172df6f7fa6b4f4cbb9ec70
+2026-08-03 12:21:42,238 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-11848/django__django-11848.traj.json'
+2026-08-03 12:21:42,248 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-50059958 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-11880:latest sleep 2h
+2026-08-03 12:21:42,624 - minisweagent.environment - INFO - Started container minisweagent-50059958 with ID 041625ac9acdbbf120b6cb36802708e699df3afc7c40abef5547757e1d542381
+2026-08-03 12:37:07,511 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-11880/django__django-11880.traj.json'
+2026-08-03 12:37:07,521 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-d546923b -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-12262:latest sleep 2h
+2026-08-03 12:37:07,747 - minisweagent.environment - INFO - Started container minisweagent-d546923b with ID ef0d53f681386eaa384452b627991c797841aa83df01420bb0aa9afa791e48d5
+2026-08-03 12:57:27,633 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-12262/django__django-12262.traj.json'
+2026-08-03 12:57:27,642 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-c4e7f29a -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.django_1776_django-12708:latest sleep 2h
+2026-08-03 12:57:27,933 - minisweagent.environment - INFO - Started container minisweagent-c4e7f29a with ID 4da8ee981e84f486d2fbde2347a0d5162cfc24f834edbe851eacc5139ec5aa3c
+2026-08-03 13:08:42,782 - minisweagent - INFO - Saved trajectory to 'results/harness/django__django-12708/django__django-12708.traj.json'
+2026-08-03 13:08:42,790 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-085de515 -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-7757:latest sleep 2h
+2026-08-03 13:08:43,054 - minisweagent.environment - INFO - Started container minisweagent-085de515 with ID a82d8c1179fb035258a82c2f18e049e30a3be05e6d0d0e1a61a8a81a31a34ec0
+2026-08-03 13:32:30,080 - minisweagent - INFO - Saved trajectory to 'results/harness/sphinx-doc__sphinx-7757/sphinx-doc__sphinx-7757.traj.json'
+2026-08-03 13:32:30,089 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-c47da11a -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8035:latest sleep 2h
+2026-08-03 13:32:30,334 - minisweagent.environment - INFO - Started container minisweagent-c47da11a with ID 54290842b0cf59afc97c861b29901f1c7581726c58d5a3051c088c6c82a55ee5
+2026-08-03 13:42:41,456 - minisweagent - INFO - Saved trajectory to 'results/harness/sphinx-doc__sphinx-8035/sphinx-doc__sphinx-8035.traj.json'
+2026-08-03 13:42:41,466 - minisweagent.environment - DEBUG - Starting container with command: docker run -d --name minisweagent-a83a047d -w /testbed --rm docker.io/swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9698:latest sleep 2h
+2026-08-03 13:42:41,772 - minisweagent.environment - INFO - Started container minisweagent-a83a047d with ID 88a4164e8d07c59eae044201b536e8ce476ed8e1855fc756d599b691f8bebbc6
+2026-08-03 13:52:47,336 - minisweagent - INFO - Saved trajectory to 'results/harness/sphinx-doc__sphinx-9698/sphinx-doc__sphinx-9698.traj.json'

@@ -8,73 +8,47 @@ Tracks 1 and 2 were not attempted — see [the design doc](docs/design-track3.md
 
 ## Result
 
-| | resolved (pass@1) |
-| --- | --- |
-| `mini-swe-agent` (reference agent, unmodified) | **1/8** |
-| This harness | **2/8** |
-| **Lift** | **+1**, no regressions |
+| run | resolved (pass@1) | lift |
+| --- | --- | --- |
+| `mini-swe-agent` (reference agent, unmodified) | 1/8 | — |
+| Harness **v3** — two components silently inert | **2/8** | **+1** |
+| Harness **v4** — all four components working | **1/8** | **0** |
 
-Same model, decoding, seed, instance set and LLM-call budget in both runs; only the agent class
-differs. Per-instance table: [`results/LIFT.md`](results/LIFT.md).
+**The headline is the final harness: 1/8 against the reference agent's 1/8, a lift of 0.**
+It resolved `django__django-11880`, which the reference agent lost, and regressed on
+`sphinx-doc__sphinx-9698`, which the reference agent solved. Per-instance table:
+[`results/LIFT.md`](results/LIFT.md).
 
-The gained instance is `django__django-11880` — the one whose failure the harness was designed from.
-Its trajectory names the mechanism precisely: **the submission gate won it.** The run ends
-`Submitted` at exactly 38 of 40 calls, which is the gate's trigger point, with a correctly indented
-patch matching the gold fix. The baseline reached the same fix and threw it away by never running
-`git diff`. Loop detection was not needed here — 34 of 36 commands were distinct.
+The v3 row is reported rather than quietly dropped, because it is the more interesting number and
+reporting only the better one would be cherry-picking. **Two versions of the same harness, measured
+against the same baseline under the same protocol, produced +1 and 0.** At eight instances one
+instance is ±12.5 points, so the honest reading is that **this lift is not distinguishable from
+noise**, and the earlier "+1" was never a solid result.
 
-**Read the mechanism numbers alongside the score**, because they say more than +1 does:
+### The mechanisms all improved while the outcome got worse
 
-| | reference agent | harness |
-| --- | ---: | ---: |
-| Submitted a patch | 1/8 | **5/8** |
-| Redundant commands | 69/280 (25%) | **41/297 (14%)** |
-| Resolved | 1/8 | **2/8** |
+This is the finding worth more than the score:
 
-Submissions rose from 1 to 5 while resolutions rose from 1 to 2 — so **three patches were submitted
-that did not fix anything.** The gate can verify a patch exists and parses; it cannot verify the
-patch is correct, because it deliberately never runs the graded tests. The bottleneck has moved from
-"the agent never submits" to "the agent cannot tell a working fix from a plausible one." That is the
-most useful thing this run says, and the [design doc](docs/design-track3.md) treats it as such.
+| | reference agent | harness v3 | harness v4 |
+| --- | ---: | ---: | ---: |
+| Submitted a patch | 1/8 | **5/8** | **4/8** |
+| Redundant commands | 69/280 (25%) | 41/297 (14%) | **40/310 (13%)** |
+| Edit-tool success | — | 3/17 (18%) | **4/13 (31%)** |
+| **Instances resolved** | **1/8** | **2/8** | **1/8** |
 
-### The fourth component contributed nothing, and that is the reported result
+Every mechanism did what it was built to do — submissions rose fourfold, wasted commands halved, the
+edit interface nearly doubled its success rate after being refitted to how the model actually
+writes. **None of that converted into resolutions.**
 
-The structured replace tool took three attempts to work at all in a real testbed (see the
-[design doc](docs/design-track3.md)). Once it worked, the run was repeated. The outcome:
+The regression shows why. On `sphinx-doc__sphinx-9698`, v3 submitted a 624-character patch at call
+38 with a single harness intervention; v4 fired **seven** interventions, made no tracked edit at
+all, and hit the step limit with nothing to submit. Decoding is deterministic, so injected messages
+do not merely add tokens — they move the trajectory onto a different path. On an instance the
+plainer harness was already solving, that perturbation cost the solve.
 
-| | replace tool inert | replace tool working |
-| --- | ---: | ---: |
-| Resolved | 2/8 | **2/8** |
-| Submitted | 5/8 | **5/8** |
-| Lift | +1 | **+1** |
-
-**Identical.** And the reason is visible in the trajectories: across the whole run the model invoked
-`hreplace` 17 times, of which **3 succeeded and 14 failed — every failure because the model omitted
-the `<<<OLD`/`<<<NEW`/`<<<END` markers.** The tool does exactly what it was built to do; the model
-cannot reliably drive the interface I designed for it. It spent 17 calls of a 40-call budget to make
-3 edits, and moved the score not at all.
-
-So **the measured +1 comes from loop detection and verifier-gated submission.** That is stated here
-rather than left implicit, because "four components, +1 lift" would imply a contribution the
-evidence does not support.
-
-Worse, it was later found that **post-edit syntax validation was also inert** during those runs: its
-container probe used a Python 3.7+ API while the testbeds pin 3.6, so it failed silently and read as
-"nothing wrong" every time. Two of four components contributed nothing to the reported number. Both
-are fixed and re-verified in the agent's real environment, and every probe now prints a completion
-sentinel so a broken check can no longer masquerade as a passing one — but the reported +1 above was
-produced without them.
-
-### Contamination
-
-**0 of 8 instances show signs of memorisation**, so the +1 is not attributable to recall.
-
-Reaching that took correcting the detector *after* it flagged the one instance we gained — the model
-had quoted the gold line as code it intended to **delete**, and the check counted quoting as
-reproducing. The correction, the original flag, the reasoning, and the residual uncertainty are all
-set out in the [design doc](docs/design-track3.md#contamination-and-a-metric-i-changed-after-it-produced-an-inconvenient-answer);
-raw probe responses are in `results/contamination.json` so the judgement can be checked rather than
-taken on trust.
+**Scaffolding is not free.** Each intervention is a bet that redirecting the agent beats leaving it
+alone, and on a 9B model those bets are close to even. That is the substantive conclusion here, and
+it is better supported than any of the lift numbers above.
 
 ## Reproduce
 
@@ -123,9 +97,13 @@ steps, and never submitted. Four components, each targeting an observed failure:
 3. **Verifier-gated submission** — reserves budget, produces the diff itself, refuses an empty or
    unparseable patch, then submits.
 4. **Structured replace tool** — exact-match edits with indentation preserved, failing loudly on
-   missing or ambiguous targets. **Measured contribution: none** — the model produced its required
-   format correctly only 3 times in 17 attempts. Kept in the repo and reported as a negative result
-   rather than quietly removed.
+   missing or ambiguous targets. Its first interface was one the model could not drive (3 successes
+   in 17). Refitting it to the shape the model actually writes lifted that to 4 in 13 — **but the
+   run still resolved fewer instances**, so a better tool did not mean a better score.
+
+Two later additions, both measured: **behavioural verification** (running the agent's own
+reproduction scripts before submitting) and **context engineering** (restating the edit contract
+after a malformed call, plus a progress anchor every 10 steps). See the design doc.
 
 The harness runs through mini-swe-agent's **unmodified** SWE-bench runner with exactly one symbol
 swapped — the agent class. Everything else, including the model layer, is byte-identical between
@@ -136,7 +114,10 @@ the two runs, so any difference is scaffolding by construction.
 `results/LIFT.md` — per-instance and overall, both runs, with the lift.
 `results/contamination.json` — memorisation probe and patch-similarity audit, reported separately
 from the lift.
-`results/baseline/`, `results/harness/` — full logs, trajectories and predictions for both runs.
+`results/baseline/` — reference agent. `results/harness/` — final harness (v4).
+`results/harness-v3-two-components-inert/` — the earlier harness that scored 2/8, kept because its
+number is reported above and should be checkable.
+`results/discarded/` — runs excluded from reporting, with reasons in the design doc.
 
 Regenerate the behavioural comparison from the trajectories:
 
@@ -150,7 +131,7 @@ Regenerate the behavioural comparison from the trajectories:
 .venv/bin/python -m pytest tests/ -q
 ```
 
-63 tests, no Docker, model or network, running in well under a second. Every test drives the agent
+93 tests, no Docker, model or network, running in well under a second. Every test drives the agent
 through its public `run()` and asserts on observable outcomes. The fixtures replay the *real*
 captured failure traces, so each test is tied to an observed defect rather than an imagined one.
 

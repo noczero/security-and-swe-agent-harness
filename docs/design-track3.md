@@ -125,6 +125,46 @@ suite under x86 emulation costs minutes per call against a budget already spent 
 The consequence is honest: "verified submission" here means *verified non-empty and syntactically
 valid*, not *verified passing*. Closing that gap is the first item under Next steps.
 
+## The second iteration made every mechanism better and the score worse
+
+The improvements below were built from the first run's evidence and then measured. The result is a
+negative one, and it is the most useful thing in this document.
+
+| | reference agent | harness v3 | harness v4 |
+| --- | ---: | ---: | ---: |
+| Submitted a patch | 1/8 | 5/8 | 4/8 |
+| Redundant commands | 25% | 14% | **13%** |
+| Edit-tool success | — | 3/17 (18%) | **4/13 (31%)** |
+| **Resolved** | **1/8** | **2/8** | **1/8** |
+| **Lift** | — | **+1** | **0** |
+
+Every mechanism improved. The score did not. v4 gained nothing and lost
+`sphinx-doc__sphinx-9698`, an instance both the reference agent and v3 resolved.
+
+**Why it regressed.** On that instance v3 submitted a 624-character patch at call 38 having fired a
+single harness intervention. v4 fired **seven** — four progress anchors, a contract restatement, an
+empty-patch warning, the tool announcement — made no tracked edit at all, and hit the step limit
+with nothing to submit. Because decoding is deterministic, an injected message is not just extra
+tokens: it moves the run onto a different trajectory. On a task the plainer harness was already
+solving, that perturbation cost the solve.
+
+**What this says about the +1.** Two versions of the same harness, same baseline, same protocol,
+produced +1 and 0. At eight instances one instance is ±12.5 points. So the honest conclusion is not
+"the harness improves things by one instance" — it is that **a lift of this size is not
+distinguishable from noise at this sample size**, and the first result was never solid. Reporting
+only v3 would have been cherry-picking the more flattering of two runs I had.
+
+**The engineering lesson, which generalises past this benchmark.** Scaffolding is not free. Every
+intervention is a bet that redirecting the agent beats leaving it alone, and each one perturbs a
+trajectory that might have been fine. On a 9B model those bets are close to even. Mechanism metrics
+— submissions, redundancy, tool success — improved monotonically across every version and tracked
+the outcome not at all, which is a warning against optimising the things that are easy to measure.
+
+**What I would do next, given the above.** Not more interventions. Either raise the sample to the
+full 50-instance pool so an effect of this size becomes measurable, or make interventions
+*conditional on evidence that the agent is actually stuck* rather than on step count, so a run that
+is going well is left alone.
+
 ## Second iteration: what changed after the first measurement
 
 Everything below was built from the first run's evidence, then measured in a second run. Each item

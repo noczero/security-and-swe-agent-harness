@@ -1,0 +1,5 @@
+[11:30:19] harness run (v4: all four components verified live)
+[13:52:47] harness run finished (exit 0)
+[13:52:47] scoring harness
+[13:53:41] harness scored (exit 0)
+[13:53:41] lift table + contamination report

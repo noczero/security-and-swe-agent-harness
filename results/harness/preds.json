@@ -1,0 +1,42 @@
+{
+  "django__django-11790": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11790",
+    "model_patch": "diff --git a/django/contrib/auth/forms.py b/django/contrib/auth/forms.py\nindex a0cfed0995..2441d38125 100644\n--- a/django/contrib/auth/forms.py\n+++ b/django/contrib/auth/forms.py\n@@ -192,6 +192,10 @@ class AuthenticationForm(forms.Form):\n         # Set the max length and label for the \"username\" field.\n         self.username_field = UserModel._meta.get_field(UserModel.USERNAME_FIELD)\n         self.fields['username'].max_length = self.username_field.max_length or 254\n+        self.fields['username'].widget_attrs(self.fields['username'].widget)\n+        self.fields['username'].widget.attrs.update(\n+            self.fields['username'].widget_attrs(self.fields['username'].widget)\n+        )\n         if self.fields['username'].label is None:\n             self.fields['username'].label = capfirst(self.username_field.verbose_name)\n \n"
+  },
+  "django__django-11848": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11848",
+    "model_patch": "diff --git a/django/utils/http.py b/django/utils/http.py\nindex 572cfb4347..0307f766e3 100644\n--- a/django/utils/http.py\n+++ b/django/utils/http.py\n@@ -176,7 +176,8 @@ def parse_http_date(date):\n     try:\n         year = int(m.group('year'))\n         if year < 100:\n-            if year < 70:\n+            current_year = datetime.datetime.now().year\n+            if year < current_year % 100:\n                 year += 2000\n             else:\n                 year += 1900\n"
+  },
+  "django__django-11880": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-11880",
+    "model_patch": "diff --git a/django/forms/fields.py b/django/forms/fields.py\nindex 03cd8af8d7..4cc3133ca0 100644\n--- a/django/forms/fields.py\n+++ b/django/forms/fields.py\n@@ -200,6 +200,7 @@ class Field:\n         memo[id(self)] = result\n         result.widget = copy.deepcopy(self.widget, memo)\n         result.validators = self.validators[:]\n+        result.error_messages = copy.deepcopy(self.error_messages, memo)\n         return result\n \n \n"
+  },
+  "django__django-12262": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-12262",
+    "model_patch": ""
+  },
+  "django__django-12708": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "django__django-12708",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-8035": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-8035",
+    "model_patch": "diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py\nindex 8c3509c3b..2f12ea9bc 100644\n--- a/sphinx/ext/autodoc/__init__.py\n+++ b/sphinx/ext/autodoc/__init__.py\n@@ -104,6 +104,12 @@ def member_order_option(arg: Any) -> Optional[str]:\n     else:\n         raise ValueError(__('invalid value for member-order option: %s') % arg)\n \n+def private_members_option(arg: Any) -> Union[object, List[str]]:\n+    \"\"\"Used to convert the :private-members: option to auto directives.\"\"\"\n+    if arg is None or arg is True:\n+        return ALL\n+    return [x.strip() for x in arg.split(\",\") if x.strip()]\n+\n \n SUPPRESS = object()\n \n@@ -859,7 +865,7 @@ class ModuleDocumenter(Documenter):\n         'show-inheritance': bool_option, 'synopsis': identity,\n         'platform': identity, 'deprecated': bool_option,\n         'member-order': member_order_option, 'exclude-members': members_set_option,\n-        'private-members': bool_option, 'special-members': members_option,\n+        'private-members': private_members_option, 'special-members': members_option,\n         'imported-members': bool_option, 'ignore-module-all': bool_option\n     }  # type: Dict[str, Callable]\n \n@@ -1279,7 +1285,7 @@ class ClassDocumenter(DocstringSignatureMixin, ModuleLevelDocumenter):  # type:\n         'noindex': bool_option, 'inherited-members': inherited_members_option,\n         'show-inheritance': bool_option, 'member-order': member_order_option,\n         'exclude-members': members_set_option,\n-        'private-members': bool_option, 'special-members': members_option,\n+        'private-members': private_members_option, 'special-members': members_option,\n     }  # type: Dict[str, Callable]\n \n     _signature_class = None  # type: Any\n"
+  },
+  "sphinx-doc__sphinx-9698": {
+    "model_name_or_path": "ollama_chat/swebench-qwen35-9b",
+    "instance_id": "sphinx-doc__sphinx-9698",
+    "model_patch": ""
+  }
+}
