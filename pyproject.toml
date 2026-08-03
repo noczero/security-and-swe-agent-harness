@@ -12,6 +12,10 @@ dependencies = [
     # extension whose sdist needs Cargo edition2024, which fails to build on
     # older toolchains. 1.91.4 is the newest release with a pure-Python wheel.
     "litellm==1.91.4",
+    "torch>=2.13.0",
+    "transformers>=5.14.1",
+    "datasets>=5.0.1",
+    "accelerate>=1.14.0",
 ]
 
 [dependency-groups]
