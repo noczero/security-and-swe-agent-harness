@@ -78,6 +78,23 @@ def evaluate(split, model, tokenizer, *, device: str, batch_size: int) -> tuple[
     return score(scored), elapsed / max(len(texts), 1) * 1000
 
 
+def eval_fingerprints(splits: dict, eval_order) -> dict:
+    """A hash of each evaluation set's contents.
+
+    Two runs are only comparable if these match. Editing the generator between
+    two queued experiments silently gave one of them a harder evaluation set than
+    the other, and nothing in the output said so — this is that guard.
+    """
+    out = {}
+    for name in eval_order:
+        split = splits.get(name)
+        if split is None:
+            continue
+        blob = "\u0000".join(e.text for e in split.examples).encode()
+        out[name] = {"n": len(split.examples), "sha256": hashlib.sha256(blob).hexdigest()[:16]}
+    return out
+
+
 def environment() -> dict:
     import torch
     import transformers
@@ -264,6 +281,7 @@ def main() -> None:
             "scored_test": args.score_test,
         },
         "environment": environment(),
+        "eval_fingerprints": eval_fingerprints(splits, eval_order),
         "training": stats.as_dict() if stats else None,
         "determinism": determinism,
         "evaluation": {name: as_dict(report) for name, report in reports.items()},
@@ -288,12 +306,12 @@ def main() -> None:
     if splits.get("real") is not None and splits["real"].manifest:
         write_manifest(args.out / "data_manifest.json", {"corpus_holdout": splits["real"].manifest})
 
-    (args.out / "REPORT.md").write_text(build_report(metrics, reports, splits))
+    (args.out / "REPORT.md").write_text(build_report(metrics, reports, splits, eval_order))
     log(f"\nwrote {rel(args.out / 'metrics.json')} and {rel(args.out / 'REPORT.md')}")
     log(f"total wall clock {wall_clock / 60:.1f} min, peak process RSS {peak_rss_gb:.2f} GB")
 
 
-def build_report(metrics: dict, reports: dict[str, Report], splits: dict) -> str:
+def build_report(metrics: dict, reports: dict[str, Report], splits: dict, eval_order=EVAL_ORDER) -> str:
     gap = None
     if "dev" in reports and "gen" in reports:
         gap = reports["dev"].micro_f1 - reports["gen"].micro_f1
