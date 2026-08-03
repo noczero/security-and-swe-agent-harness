@@ -137,6 +137,7 @@ class HarnessAgent(ProgressTrackingAgent):
         self._warned_no_changes = False
         self._first_warning_call: int | None = None
         self._warned_repro_failing = False
+        self._repro_checked = False
         self._broken_probes: set[str] = set()
 
     def _intervene(self, tag: str, body: str) -> None:
@@ -291,6 +292,7 @@ class HarnessAgent(ProgressTrackingAgent):
             return
         diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
         if diff:
+            self._warned_no_changes = True  # Edits exist; nothing to warn about, stop checking.
             return
         self._warned_no_changes = True
         self._first_warning_call = self.n_calls
@@ -335,7 +337,8 @@ class HarnessAgent(ProgressTrackingAgent):
             )
             return
 
-        if not self._warned_repro_failing:
+        if not self._repro_checked:
+            self._repro_checked = True
             failures = self._probe_repro()
             if failures:
                 self._warned_repro_failing = True
@@ -345,8 +348,11 @@ class HarnessAgent(ProgressTrackingAgent):
                         "<harness_intervention>\n"
                         "You have a patch, but a reproduction script you wrote yourself still "
                         "fails. A patch that parses is not a patch that works - three of the "
-                        "last run's five submissions fixed nothing. Read this and fix the cause "
-                        "before the budget ends:\n\n"
+                        "last run's five submissions fixed nothing.\n\n"
+                        "Read the output below. If it shows the original bug, your fix is "
+                        "incomplete - correct it. If it fails for an unrelated reason (missing "
+                        "settings, a bad import in the script itself), your patch may be fine "
+                        "and you can ignore this.\n\n"
                         f"{failures}\n"
                         "</harness_intervention>"
                     ),

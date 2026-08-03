@@ -125,6 +125,33 @@ suite under x86 emulation costs minutes per call against a budget already spent 
 The consequence is honest: "verified submission" here means *verified non-empty and syntactically
 valid*, not *verified passing*. Closing that gap is the first item under Next steps.
 
+## Second iteration: what changed after the first measurement
+
+Everything below was built from the first run's evidence, then measured in a second run. Each item
+names the observation that motivated it.
+
+| change | observation it answers |
+| --- | --- |
+| Probes made Python 3.6-compatible, plus a `__PROBE_OK__` completion sentinel | Syntax validation and the repro check both failed silently; empty output was read as "clean" |
+| Behavioural verification — run the agent's *own* repro scripts before submitting | 5 submissions produced 2 resolutions; three patches parsed but fixed nothing |
+| Empty-patch warning moved from 2 calls left to half budget | 7 of 8 baseline instances never submitted; a warning at the death cannot be acted on |
+| Retry a model call that fails on malformed output | A baseline instance died at 10 of 40 calls on unparseable tool-call XML |
+| Format-error tolerance raised from 3 to 8 | A harness instance died at 29 of 40 with 11 calls unspent |
+| Replace-tool errors print the full template | 14 of its 17 failures were a missing marker |
+
+**Does raising format-error tolerance break budget parity?** No, and the distinction matters. Budget
+is **LLM calls**, capped at 40 for both runs, and a format error consumes a call exactly like any
+other. The harness does not get more calls — it declines to abandon the remainder when the model
+stammers. Same for query retries: each retry is a real model call and is charged. The reference
+agent's own trajectory confirms it ran with the shipped default of 3, unmodified.
+
+**Verification standard, having failed it four times.** Every container-side change here was checked
+through the production path — a real `HarnessAgent` against a real `DockerEnvironment` with
+`BASH_ENV=/root/.bashrc`, so the testbed's Python 3.6 is active — rather than in the container's
+default 3.11 shell. On a clean tree both probes complete and report nothing; on a broken file the
+syntax probe reports the `IndentationError`; on a failing script the repro probe reports it; and
+`broken_probes` stays empty throughout, proving completion rather than silent failure.
+
 ## What did not work, and corrections
 
 **A KV-cache estimate that was wrong by ~4×.** I calculated that the model's 256k context was
