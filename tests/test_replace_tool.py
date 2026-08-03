@@ -60,7 +60,7 @@ class TestParsePayload:
         assert new == "        keep = 2"
 
     def test_missing_markers_are_rejected(self):
-        with pytest.raises(ReplacementError, match="must contain"):
+        with pytest.raises(ReplacementError, match="markers"):
             parse_payload("just some text")
 
     def test_multiline_blocks_round_trip(self):
@@ -136,3 +136,20 @@ class TestDocumentedInvocation:
 
         assert old == "        keep = 1", "marker indentation must not leak into the content"
         assert new == "        keep = 2"
+
+
+class TestErrorsAreSelfCorrecting:
+    """14 of 17 real failures were a missing marker.
+
+    The agent only sees the error text, so it has to contain enough to fix the
+    call — naming the missing markers is not the same as showing the format.
+    """
+
+    def test_missing_marker_error_shows_the_whole_template(self):
+        try:
+            parse_payload("just some code, no markers")
+        except ReplacementError as exc:
+            msg = str(exc)
+        assert "<<<OLD" in msg and "<<<NEW" in msg and "<<<END" in msg
+        assert "hreplace" in msg, "must show a complete, copyable invocation"
+        assert msg.count("\n") >= 4, "a one-line error did not stop the model getting it wrong"

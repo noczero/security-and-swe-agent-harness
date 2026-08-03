@@ -105,3 +105,27 @@ class TestSubmissionGate:
             m for m in agent.messages if m.get("extra", {}).get("harness_intervention") == "no_changes_to_submit"
         ]
         assert len(warnings) == 1
+
+    def test_warns_about_no_changes_early_enough_to_act(self, build_agent):
+        """The end-of-budget warning arrives too late to be useful.
+
+        7 of 8 baseline instances never submitted. A warning with 2 calls left
+        cannot be acted on; one at half budget can.
+        """
+        agent, _, _ = build_agent(
+            [assistant("echo investigating")],
+            responses=_submits(diff=""),
+            step_limit=20,
+        )
+        run(agent)
+
+        warned_at = [
+            i for i, m in enumerate(agent.messages)
+            if m.get("extra", {}).get("harness_intervention") == "no_changes_to_submit"
+        ]
+        assert warned_at, "must warn when no edits exist"
+        # Warning must land while meaningful budget remains, not at the death.
+        assert agent._first_warning_call is not None
+        assert agent._first_warning_call <= 12, (
+            f"warned at call {agent._first_warning_call} of 20 — too late to act on"
+        )

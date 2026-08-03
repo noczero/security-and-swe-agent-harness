@@ -64,7 +64,17 @@ def _trim_block(block):
 def parse_payload(payload):
     """Pull the old and new blocks out of the marker-delimited stdin payload."""
     if OLD_MARKER not in payload or NEW_MARKER not in payload or END_MARKER not in payload:
-        raise ReplacementError(f"payload must contain {OLD_MARKER}, {NEW_MARKER} and {END_MARKER}")
+        raise ReplacementError(
+            "the payload needs all three markers, each on its own line. Copy this shape "
+            "exactly:\n\n"
+            "hreplace path/to/file.py <<'HEOF'\n"
+            + OLD_MARKER + "\n"
+            "<the exact existing lines, with their real indentation>\n"
+            + NEW_MARKER + "\n"
+            "<the replacement lines, with their real indentation>\n"
+            + END_MARKER + "\n"
+            "HEOF"
+        )
     _, rest = payload.split(OLD_MARKER, 1)
     old, rest = rest.split(NEW_MARKER, 1)
     new, _ = rest.split(END_MARKER, 1)

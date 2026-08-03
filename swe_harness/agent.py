@@ -31,6 +31,12 @@ LOOP_THRESHOLD = 3
 # has had its turn. The captured baseline spent every step and submitted nothing.
 SUBMIT_RESERVE = 2
 
+# Fraction of the budget after which "you have edited nothing" is worth saying.
+# The end-of-budget gate fires with SUBMIT_RESERVE calls left, which is far too
+# late to act on: 7 of 8 baseline instances never submitted at all, and a warning
+# two calls from the end cannot change that.
+EARLY_WARNING_AT = 0.5
+
 SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 
 # Present in the probe command so tests can recognise it, and so the probe is
@@ -72,6 +78,7 @@ class HarnessAgent(ProgressTrackingAgent):
         self._repeat_count = 0
         self._replace_tool_installed = False
         self._warned_no_changes = False
+        self._first_warning_call: int | None = None
 
     def _intervene(self, tag: str, body: str) -> None:
         """Say something to the agent, tagged so the trajectory records why.
@@ -196,6 +203,37 @@ class HarnessAgent(ProgressTrackingAgent):
         limit = self.config.step_limit
         return limit > 0 and self.n_calls >= max(1, limit - SUBMIT_RESERVE)
 
+    def _past_early_warning(self) -> bool:
+        limit = self.config.step_limit
+        return limit > 0 and self.n_calls >= max(1, int(limit * EARLY_WARNING_AT))
+
+    def _warn_if_nothing_edited(self) -> None:
+        """Tell the agent it has produced no patch while it can still act.
+
+        Cheap: one deterministic `git diff`, no LLM call, said once.
+        """
+        if self._warned_no_changes:
+            return
+        diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
+        if diff:
+            return
+        self._warned_no_changes = True
+        self._first_warning_call = self.n_calls
+        remaining = self.config.step_limit - self.n_calls
+        self._intervene(
+            "no_changes_to_submit",
+            (
+                "<harness_intervention>\n"
+                f"You are {self.n_calls} steps in with about {remaining} left, and `git diff` "
+                "shows **no changes to any tracked file**. Investigation alone scores zero: "
+                "only an edit to a source file can pass this task.\n\n"
+                "Stop reading and make your best edit to the file you believe is at fault. "
+                "You can refine it afterwards; an imperfect patch can score, an absent one "
+                "cannot.\n"
+                "</harness_intervention>"
+            ),
+        )
+
     def _gate_submission(self) -> None:
         """Verify, then submit, rather than trusting the agent to remember.
 
@@ -206,20 +244,7 @@ class HarnessAgent(ProgressTrackingAgent):
         diff = (self.env.execute({"command": "git diff"}).get("output") or "").strip()
 
         if not diff:
-            if self._warned_no_changes:
-                return  # The gate re-arms each step; say it once, not every step.
-            self._warned_no_changes = True
-            self._intervene(
-                "no_changes_to_submit",
-                (
-                        "<harness_intervention>\n"
-                        "You are nearly out of budget and `git diff` shows **no changes** to "
-                        "tracked files, so there is nothing to submit and this task will score "
-                        "zero. Stop investigating and edit the source file you believe is at "
-                        "fault now.\n"
-                        "</harness_intervention>"
-                ),
-            )
+            self._warn_if_nothing_edited()
             return
 
         if problems := self._probe_syntax():
@@ -241,6 +266,8 @@ class HarnessAgent(ProgressTrackingAgent):
     def step(self) -> list[dict]:
         if not self._replace_tool_installed:
             self._install_replace_tool()
+        if self._past_early_warning():
+            self._warn_if_nothing_edited()
         if self._budget_nearly_spent():
             self._gate_submission()
         return super().step()
