@@ -53,6 +53,7 @@ def build(
     train_scaffolds=TRAIN_SCAFFOLDS,
     n_test: int = 800,
     train_distractors: int = 0,
+    widen_train_names: bool = False,
 ) -> dict[str, Split]:
     """Build train and the evaluation splits.
 
@@ -63,7 +64,7 @@ def build(
     narrower configuration can be run as a control against identical held-out
     frames.
     """
-    train_pools, gen_pools, test_pools = Pools.split(seed=seed)
+    train_pools, gen_pools, test_pools = Pools.split(seed=seed, widen_train=widen_train_names)
 
     train_synth = Synthesiser(train_pools, seed=seed, scaffold_indices=train_scaffolds)
     dev_synth = Synthesiser(train_pools, seed=seed + 1, scaffold_indices=train_scaffolds)

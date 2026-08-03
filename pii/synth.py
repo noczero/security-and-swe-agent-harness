@@ -25,7 +25,7 @@ value is constructed.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pii.schema import Span, normalise
 
@@ -37,6 +37,30 @@ COMPOUND_SURNAMES = ["남궁", "황보", "제갈", "선우"]
 # so this is a plausible construction, not an authoritative distribution. That
 # limitation belongs in the data card rather than being hidden here.
 GIVEN_SYLLABLES = ["철", "수", "영", "희", "지", "은", "민", "하", "서", "준", "도", "윤", "아", "연", "우", "진"]
+
+# Names added to the **training** pool only, never to the held-out ones.
+#
+# Partitioning the base lists three ways leaves training with roughly 7 surnames
+# and 8 given syllables, which is a very small slice of name-space for the type
+# that carries the most gold spans. These widen it without touching GEN or TEST,
+# so every experiment keeps scoring against the identical evaluation set and the
+# comparison stays controlled.
+#
+# Same caveat as the base list, and it does not go away by being longer: no
+# documented inventory of Korean given-name syllables could be found, so this is
+# a plausible construction, not an authoritative distribution.
+EXTRA_TRAIN_SURNAMES = [
+    "황", "안", "송", "류", "전", "홍", "고", "문", "양", "손",
+    "배", "백", "허", "유", "남", "심", "노", "곽", "성", "차",
+    "주", "구", "원", "천", "방",
+]
+
+EXTRA_TRAIN_GIVEN = [
+    "예", "시", "소", "채", "나", "다", "라", "미", "애", "재",
+    "태", "현", "호", "훈", "규", "승", "인", "종", "찬", "혁",
+    "형", "경", "기", "대", "동", "명", "상", "석", "선", "세",
+    "용", "자", "창", "해", "혜", "화", "효", "빈", "율", "람",
+]
 
 EN_FIRST = ["John", "Mary", "David", "Anna", "Peter", "Sarah", "Michael", "Laura"]
 EN_LAST = ["Smith", "Jones", "Brown", "Wilson", "Taylor", "Clark", "Lewis", "Walker"]
@@ -424,7 +448,7 @@ class Pools:
     en_orgs: list[str]
 
     @staticmethod
-    def split(seed: int = 0) -> tuple["Pools", "Pools", "Pools"]:
+    def split(seed: int = 0, widen_train: bool = False) -> tuple["Pools", "Pools", "Pools"]:
         """Partition every pool three ways: train, GEN and TEST.
 
         Three rather than two because GEN is used to *choose between*
@@ -446,7 +470,17 @@ class Pools:
             thirds(x)
             for x in (SURNAMES, GIVEN_SYLLABLES, EN_FIRST, EN_LAST, PROVINCES, ROADS, ORG_BASES, EN_ORGS)
         ]
-        return tuple(Pools(*[p[i] for p in parts]) for i in range(3))
+        pools = [Pools(*[p[i] for p in parts]) for i in range(3)]
+
+        if widen_train:
+            # Appended to training only. The held-out pools are untouched, so the
+            # evaluation sets stay byte-identical across experiments.
+            pools[0] = replace(
+                pools[0],
+                surnames=pools[0].surnames + EXTRA_TRAIN_SURNAMES,
+                given=pools[0].given + EXTRA_TRAIN_GIVEN,
+            )
+        return tuple(pools)
 
 
 @dataclass

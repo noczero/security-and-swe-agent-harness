@@ -14,6 +14,8 @@ from pii.synth import (
     AGNOSTIC_KO_ID,
     DISTRACTORS_EN,
     DISTRACTORS_KO,
+    EXTRA_TRAIN_GIVEN,
+    EXTRA_TRAIN_SURNAMES,
     GEN_SCAFFOLDS,
     SCAFFOLDS,
     SHIPPED_SCAFFOLDS,
@@ -178,6 +180,46 @@ class TestPoolPartition:
 
     def test_partition_is_deterministic(self):
         assert Pools.split(seed=0)[0].surnames == Pools.split(seed=0)[0].surnames
+
+
+class TestWideningTrainingNamesOnly:
+    """Extra Korean names go into training and nowhere else.
+
+    Widening the base lists instead would change GEN and TEST, and every earlier
+    experiment would stop being comparable. Holding the evaluation fixed while
+    varying the training data is the only way the comparison stays controlled.
+    """
+
+    def test_the_held_out_pools_are_untouched(self):
+        narrow, wide = Pools.split(seed=0), Pools.split(seed=0, widen_train=True)
+        assert narrow[1] == wide[1], "GEN pools must not move"
+        assert narrow[2] == wide[2], "TEST pools must not move"
+
+    def test_training_actually_gets_wider(self):
+        narrow, wide = Pools.split(seed=0)[0], Pools.split(seed=0, widen_train=True)[0]
+        assert len(wide.given) > len(narrow.given) * 3
+        assert len(wide.surnames) > len(narrow.surnames) * 3
+
+    def test_the_extras_never_collide_with_a_held_out_name(self):
+        """A collision would put a GEN syllable into training and leak the set."""
+        _, gen, test = Pools.split(seed=0, widen_train=True)
+        assert not (set(EXTRA_TRAIN_SURNAMES) & (set(gen.surnames) | set(test.surnames)))
+        assert not (set(EXTRA_TRAIN_GIVEN) & (set(gen.given) | set(test.given)))
+
+    def test_extras_are_disjoint_from_the_base_lists(self):
+        from pii.synth import GIVEN_SYLLABLES, SURNAMES
+
+        assert not (set(EXTRA_TRAIN_SURNAMES) & set(SURNAMES))
+        assert not (set(EXTRA_TRAIN_GIVEN) & set(GIVEN_SYLLABLES))
+
+    def test_extras_contain_no_duplicates(self):
+        assert len(set(EXTRA_TRAIN_SURNAMES)) == len(EXTRA_TRAIN_SURNAMES)
+        assert len(set(EXTRA_TRAIN_GIVEN)) == len(EXTRA_TRAIN_GIVEN)
+
+    def test_extras_are_hangul_only(self):
+        """A CJK character slipped into the pool once already."""
+        for syllable in EXTRA_TRAIN_SURNAMES + EXTRA_TRAIN_GIVEN:
+            assert len(syllable) == 1 and "가" <= syllable <= "힣", f"{syllable!r} is not Hangul"
 
 
 class TestTypeAgnosticFrames:
