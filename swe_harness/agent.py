@@ -71,13 +71,15 @@ MAX_CONTRACT_REMINDERS = 2
 
 # One source for the replace-tool contract, used both when announcing it and when
 # restating it after a malformed call, so the two cannot drift apart.
+# Two parts, not three. Measured: the model omitted the opening marker in every
+# partial-marker failure, writing the old text first and marking only the
+# transition. Teaching that shape matches how it already behaves; the fuller
+# three-marker form is still accepted.
 REPLACE_TOOL_CONTRACT = (
     "hreplace path/to/file.py <<'HEOF'\n"
-    "<<<OLD\n"
     "        the exact existing lines, with their real indentation\n"
     "<<<NEW\n"
     "        the replacement lines, with their real indentation\n"
-    "<<<END\n"
     "HEOF"
 )
 

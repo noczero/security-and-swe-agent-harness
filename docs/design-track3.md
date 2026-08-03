@@ -139,6 +139,38 @@ names the observation that motivated it.
 | Format-error tolerance raised from 3 to 8 | A harness instance died at 29 of 40 with 11 calls unspent |
 | Replace-tool errors print the full template | 14 of its 17 failures were a missing marker |
 
+### Should the harness offer the model more tools?
+
+The instinct is to add capability. The measured answer here is the opposite: **this model is
+interface-constrained, not tool-constrained.** It already fails to drive the *one* extra interface it
+was given — 3 successes in 17 attempts — and separately emitted tool-call XML malformed enough that
+the provider rejected it, killing an instance outright. Adding tool surface to a model in that state
+makes things worse, not better. Adding a second *schema* would also mean modifying the model layer,
+which is the one layer that must stay identical between runs.
+
+So instead of adding, the existing interface was made to match how the model actually behaves.
+Classifying every rejected payload from the measured run:
+
+| shape the model produced | count |
+| --- | ---: |
+| Bare code, no markers at all | 7 |
+| Some markers, **always missing `<<<OLD`** | 7 |
+| Unified diff | 0 |
+
+Two things follow. Accepting unified diffs — my first instinct — would have rescued **nothing**.
+And every partial failure omitted the *opening* marker, most of them omitting only that: the model
+writes the old text first and marks just the transition, which is a fair reading of the format,
+since the payload obviously starts at the start.
+
+`<<<OLD` and `<<<END` are therefore now optional; only `<<<NEW`, the actual separator, is required,
+and the taught contract shows that two-part shape. Replayed against the real rejected payloads,
+**5 of the 14 now parse** — 3/17 becomes 8/17 on identical input. The other 9 had no separator at
+all and are still refused rather than guessed at.
+
+The general lesson is worth more than the fix: the tool was correct and the *interface* was wrong,
+and only replaying real failures showed which. A plausible-sounding improvement (accept diffs) would
+have bought zero.
+
 ### Context engineering, and the line I drew around it
 
 The first run's failures cluster where you would expect if instructions decay with distance:

@@ -28,7 +28,7 @@ class TestContractRestatement:
 
         restated = tags(agent, "contract_restated")
         assert restated, "the contract must come back beside the error, not stay 13k tokens away"
-        assert "<<<OLD" in str(restated[0]["content"])
+        assert "<<<NEW" in str(restated[0]["content"]), "the restatement must carry the actual format"
 
     def test_silent_when_the_edit_succeeds(self, build_agent):
         agent, _, _ = build_agent(

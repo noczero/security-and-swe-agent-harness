@@ -62,22 +62,31 @@ def _trim_block(block):
 
 
 def parse_payload(payload):
-    """Pull the old and new blocks out of the marker-delimited stdin payload."""
-    if OLD_MARKER not in payload or NEW_MARKER not in payload or END_MARKER not in payload:
+    """Split a payload into the old and new blocks.
+
+    Only NEW_MARKER is required, because it is the only load-bearing part: it is
+    the separator. OLD_MARKER is optional since the old block starts at the top
+    of the payload anyway, and END_MARKER is optional since the heredoc already
+    ends there.
+
+    That is not leniency for its own sake. Of the calls this tool rejected in a
+    measured run, every single partial-marker failure had omitted OLD_MARKER, and
+    most had omitted only that - the model writes the old text first and marks
+    just the transition, which is a fair reading of the format.
+    """
+    if NEW_MARKER not in payload:
         raise ReplacementError(
-            "the payload needs all three markers, each on its own line. Copy this shape "
-            "exactly:\n\n"
+            "the payload needs a " + NEW_MARKER + " line separating the text to replace from "
+            "its replacement. Copy this shape:\n\n"
             "hreplace path/to/file.py <<'HEOF'\n"
-            + OLD_MARKER + "\n"
             "<the exact existing lines, with their real indentation>\n"
             + NEW_MARKER + "\n"
             "<the replacement lines, with their real indentation>\n"
-            + END_MARKER + "\n"
             "HEOF"
         )
-    _, rest = payload.split(OLD_MARKER, 1)
-    old, rest = rest.split(NEW_MARKER, 1)
-    new, _ = rest.split(END_MARKER, 1)
+    body = payload.split(OLD_MARKER, 1)[1] if OLD_MARKER in payload else payload
+    old, rest = body.split(NEW_MARKER, 1)
+    new = rest.split(END_MARKER, 1)[0] if END_MARKER in rest else rest
     return _trim_block(old), _trim_block(new)
 
 
