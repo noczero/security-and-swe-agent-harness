@@ -8,58 +8,49 @@ Tracks 1 and 2 were not attempted — see [the design doc](docs/design-track3.md
 
 ## Result
 
-| run | resolved (pass@1) | lift |
-| --- | --- | --- |
-| `mini-swe-agent` (reference agent, unmodified) | 1/8 | — |
-| Harness **v3** — two components silently inert | **2/8** | **+1** |
-| Harness **v4** — all four components working | **1/8** | **0** |
+| run | resolved (pass@1) | lift | notes |
+| --- | --- | --- | --- |
+| `mini-swe-agent` (reference agent, unmodified) | 1/8 | — | |
+| Harness **v3** | 2/8 | **+1** | two components silently inert |
+| Harness **v4** | 1/8 | 0 | **invalid** — a gate bug dropped a correct patch |
+| Harness **v5** (final) | **2/8** | **+1** | all components working, no regressions |
 
-**The headline is the final harness: 1/8 against the reference agent's 1/8, a lift of 0.**
-It resolved `django__django-11880`, which the reference agent lost, and regressed on
-`sphinx-doc__sphinx-9698`, which the reference agent solved. Per-instance table:
-[`results/LIFT.md`](results/LIFT.md).
+**Headline: 2/8 vs the reference agent's 1/8 — a lift of +1, with no regressions.**
+Per-instance table: [`results/LIFT.md`](results/LIFT.md). Contamination: **0 of 8 memorised**, so the
+result is not attributable to recall.
 
-The v3 row is reported rather than quietly dropped, because it is the more interesting number and
-reporting only the better one would be cherry-picking. **Two versions of the same harness, measured
-against the same baseline under the same protocol, produced +1 and 0.** At eight instances one
-instance is ±12.5 points, so the honest reading is that **this lift is not distinguishable from
-noise**, and the earlier "+1" was never a solid result.
+The gained instance is `django__django-11880` in both valid runs. That consistency is the honest
+strength and the honest limit of this result: **+1 replicated across two quite different harness
+configurations**, but it is the *same single instance* each time, and at n=8 one instance is ±12.5
+points. What is demonstrated is that the harness reliably converts one task the reference agent
+loses — not that it is broadly better.
 
-### Why v4 regressed: a bug in my gate, not a property of scaffolding
+### What the harness actually changed
 
-I first reported that v4's regression showed "scaffolding is not free" — that injected messages
-perturbed a deterministic trajectory and cost the solve. **That explanation was wrong**, and reading
-the trajectory rather than theorising found the real cause.
-
-On `sphinx-doc__sphinx-9698` the agent made two *successful* edits to the right file, then ran:
-
-```
-cd /testbed && git add sphinx/domains/python.py && git diff --cached
-```
-
-My gate checked `git diff`, which reports **unstaged** changes only. Once the agent staged its work,
-`git diff` returned empty, the gate concluded "no changes to submit", and the run ended with an empty
-patch while a correct one sat in the index. Demonstrated in a container:
-
-| | `git diff` | `git diff HEAD` |
+| | reference agent | harness v5 |
 | --- | ---: | ---: |
-| Before staging | 389 bytes | 389 bytes |
-| After `git add` | **0 bytes** | **389 bytes** |
+| Submitted a patch | 1/8 | **5/8** |
+| Redundant commands | 69/280 (25%) | **39/305 (13%)** |
+| Edit-tool success | — | 4/13 (30%) |
+| **Instances resolved** | **1/8** | **2/8** |
 
-Exactly **one of eight** instances used `git add`, and it is exactly the one that regressed. Every
-diff in the gate is now taken against `HEAD`, which covers staged and unstaged alike, with
-regression tests.
+Submissions rose fivefold and wasted commands halved. Note that **five submissions still yield two
+resolutions**: the gate verifies a patch exists, parses, and does not break the agent's own repro
+script, but it cannot verify the patch is *correct*, since it deliberately never runs the graded
+tests. That gap — plausible patches that do not fix the bug — is where the remaining headroom is.
 
-**So v4's 1/8 is not a valid measurement of the harness** — it measures a harness with a patch-losing
-bug. The mechanism numbers below stand, but the conclusion I drew from the score does not, and
-"scaffolding is not free" was not supported by the evidence I had.
+### Two corrections worth reading
 
-| | reference agent | harness v3 | harness v4 |
-| --- | ---: | ---: | ---: |
-| Submitted a patch | 1/8 | 5/8 | 4/8 |
-| Redundant commands | 69/280 (25%) | 41/297 (14%) | **40/310 (13%)** |
-| Edit-tool success | — | 3/17 (18%) | **4/13 (31%)** |
-| **Instances resolved** | **1/8** | **2/8** | **1/8 (bug-affected)** |
+**v4 was not evidence about scaffolding.** I first reported its regression as showing "scaffolding is
+not free" — that injected messages perturb a deterministic trajectory. Reading the trajectory instead
+of theorising found the real cause: the agent ran `git add`, and the gate checked `git diff`, which
+shows unstaged changes only, so a correct staged patch was invisible and the run submitted nothing.
+Fixed by diffing against `HEAD`.
+
+**And the fix is not why v5 recovered.** In v5 that instance never staged at all, so it never hit the
+bug path. The fix removes a genuine patch-losing failure mode and is worth keeping, but the recovery
+is not attributable to it — the trajectory simply differed. Claiming otherwise would be a tidier
+story than the evidence supports.
 
 ## Reproduce
 

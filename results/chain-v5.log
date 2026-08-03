@@ -1,0 +1,5 @@
+[14:34:33] harness run (v5: staged-patch bug fixed)
+[18:24:20] harness run finished (exit 0)
+[18:24:20] scoring harness
+[18:24:28] harness scored (exit 0)
+[18:24:28] lift table + contamination report

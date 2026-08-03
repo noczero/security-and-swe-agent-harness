@@ -1,0 +1,43 @@
+{
+    "total_instances": 8,
+    "submitted_instances": 8,
+    "completed_instances": 5,
+    "resolved_instances": 2,
+    "unresolved_instances": 3,
+    "empty_patch_instances": 3,
+    "error_instances": 0,
+    "completed_ids": [
+        "django__django-11790",
+        "django__django-11848",
+        "django__django-11880",
+        "sphinx-doc__sphinx-8035",
+        "sphinx-doc__sphinx-9698"
+    ],
+    "incomplete_ids": [],
+    "empty_patch_ids": [
+        "django__django-12262",
+        "django__django-12708",
+        "sphinx-doc__sphinx-7757"
+    ],
+    "submitted_ids": [
+        "django__django-11790",
+        "django__django-11848",
+        "django__django-11880",
+        "django__django-12262",
+        "django__django-12708",
+        "sphinx-doc__sphinx-7757",
+        "sphinx-doc__sphinx-8035",
+        "sphinx-doc__sphinx-9698"
+    ],
+    "resolved_ids": [
+        "django__django-11880",
+        "sphinx-doc__sphinx-9698"
+    ],
+    "unresolved_ids": [
+        "django__django-11790",
+        "django__django-11848",
+        "sphinx-doc__sphinx-8035"
+    ],
+    "error_ids": [],
+    "schema_version": 2
+}
