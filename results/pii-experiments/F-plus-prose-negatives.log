@@ -1,0 +1,32 @@
+device: train=mps eval=cpu  seed=0
+training scaffolds: (0, 1, 2, 3, 4, 5)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+corpora: KLUE-NER -> 1252 usable rows
+corpora: Few-NERD -> 1008 usable rows
+split train: 13000 examples
+split dev: 460 examples
+split gen: 920 examples
+split switched: 400 examples
+split test: 920 examples
+split train_corpus: 5424 examples
+split real: 452 examples
+leakage check: GEN shares 0 entity surfaces with the synthetic training data (DEV shares 79, by design)
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 9434.87it/s]
+[transformers] [1mXLMRobertaForTokenClassification LOAD REPORT[0m from: FacebookAI/xlm-roberta-base
+Key                         | Status     | 
+----------------------------+------------+-
+lm_head.dense.weight        | UNEXPECTED | 
+roberta.pooler.dense.weight | UNEXPECTED | 
+roberta.pooler.dense.bias   | UNEXPECTED | 
+lm_head.layer_norm.weight   | UNEXPECTED | 
+lm_head.layer_norm.bias     | UNEXPECTED | 
+lm_head.bias                | UNEXPECTED | 
+lm_head.dense.bias          | UNEXPECTED | 
+classifier.weight           | MISSING    | 
+classifier.bias             | MISSING    | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+- MISSING:	those params were newly initialized because missing from the checkpoint. Consider training on your downstream task.
+
+training on 18424 examples ...
