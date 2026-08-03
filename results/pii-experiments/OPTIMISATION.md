@@ -15,6 +15,13 @@ all scored on **identical** evaluation sets. Auto-generated per-type tables:
 | **E** + real text ×3 | 0.9622 | 0.9381 | 0.7015 |
 | **F** + prose negatives | 0.9286 | 0.7713 | **0.7076** |
 | **G** real text ×6 | **0.9687** | **0.9745** | 0.7029 |
+| **G** again, same seed | 0.9863 | 0.9379 | **0.7246** |
+
+> **Read that last row before the rest of the table.** It is G re-run with an
+> identical configuration and an identical seed, and it differs from G by 0.018
+> on GEN and 0.037 on SWITCHED. Training on MPS is not reproducible, so that is
+> the noise floor — and it is larger than most of the differences above. See
+> [below](#where-it-stopped-and-what-the-error-bar-did-to-these-conclusions).
 
 ## Three things had to be true before any of this meant anything
 
@@ -99,15 +106,85 @@ refuses on a mismatch.
 Neither of these was caught by a test. Both were caught by a number looking too
 good and being checked.
 
-## Where it stopped
+## Where it stopped, and what the error bar did to these conclusions
 
-Per-round gains on GEN: **+0.076, +0.052, +0.011, +0.0065**. The last step is
-small enough that it needs an error bar rather than an assertion, so a replicate
-of G was run with an identical configuration and seed — the difference between
-them is pure MPS non-determinism, which is measured and known not to be zero.
+Per-round gains on GEN looked like a clean convergence: **+0.076, +0.052, +0.011,
++0.0065**. Declaring a plateau on a difference of 0.0065 needs an error bar
+rather than an assertion, so **G was run a second time with an identical
+configuration and an identical seed.** Training on MPS is not reproducible, so
+the difference between those two runs is pure backend non-determinism.
 
-See the design doc for what that replicate showed and which configuration
-shipped.
+| set | G | G again | difference |
+| --- | ---: | ---: | ---: |
+| gen | 0.9687 | 0.9863 | **0.0176** |
+| switched | 0.9745 | 0.9379 | **0.0366** |
+| real | 0.7029 | 0.7246 | **0.0217** |
+
+**The run-to-run spread is larger than most of the improvements this table
+records.** Re-reading the seven configurations against it:
+
+| comparison | GEN | outside noise? |
+| --- | ---: | --- |
+| A → B (widened frames) | +0.076 | **yes**, ~4× |
+| B → C (negatives) | +0.052 | **yes**, ~3× |
+| C → D → E → G | +0.011, +0.015, +0.0065 | **no** — all inside |
+| C → F (prose negatives) | −0.022 | borderline |
+
+And on SWITCHED the same shape holds: A → B (+0.222) and B → C (+0.092) are real,
+F's −0.166 is real, and everything else is inside ±0.037.
+
+### The uncomfortable part: REAL never moved
+
+| A | B | C | D | E | F | G | G again |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.6873 | 0.6927 | 0.6272 | 0.5953 | 0.7015 | 0.7076 | 0.7029 | 0.7246 |
+
+C and D are genuine regressions — 0.060 and 0.092 below the starting point,
+several times the spread. Everything from E onwards lands between 0.70 and 0.72,
+against a starting configuration of 0.6873. **That net gain of roughly 0.02–0.04
+is at or barely beyond the noise floor.**
+
+So the honest summary of this whole exercise is:
+
+- **Large, real gains on our own generator's held-out sets** — GEN +0.13 and
+  SWITCHED +0.31 from A to the final configuration, both far outside noise, and
+  both attributable to two changes: widening the sentence frames and adding
+  negatives.
+- **No demonstrable gain on real text.** The later configurations spent their
+  effort recovering ground that C and D had lost, and finished roughly where the
+  untouched configuration started.
+
+That is a finding about the data, and it is the same one the dev-to-gen gap made
+in the first place, one level up: **improving a synthetic generator mostly buys
+performance on that synthetic generator.** REAL is the only signal here about
+actual text, it covers just two of the seven types, and it did not move.
+
+### How much to trust the error bar
+
+It comes from **one pair of runs**. That is enough to establish that the spread
+is not negligible and that differences of 0.01 cannot be resolved — which is what
+it is used for — but it is not a distribution. A real confidence interval needs
+several runs per configuration, which was not done. Every number in this
+document is a single run.
+
+## Which configuration shipped
+
+**E** — widened frames, numeric negatives, widened training name pools, real text
+×3 — trained at full scale.
+
+G scored marginally higher, but E and G are not distinguishable at this noise
+level and G doubles the training time for it. Where two options cannot be told
+apart, the cheaper one is the right answer.
+
+One component of E is **not individually demonstrated**: widening the Korean name
+pools. On its own (C → D) it was inside the noise on GEN and *hurt* REAL. It is
+retained because training otherwise sees only 8 given-name syllables, which the
+data card already names as the largest known gap in the dataset — so it addresses
+a documented weakness even though this experiment could not show it paying off.
+That is a judgement call, and it is flagged rather than presented as a result.
+
+Prose negatives (F) are **not** included: their regression on SWITCHED was well
+outside noise.
 
 ## Honest limits of this exercise
 

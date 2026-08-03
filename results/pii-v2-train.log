@@ -1,0 +1,34 @@
+device: train=mps eval=cpu  seed=0
+training scaffolds: (0, 1, 2, 3, 4, 5)  (TEST will be scored)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+corpora: KLUE-NER -> 2513 usable rows
+corpora: Few-NERD -> 2050 usable rows
+split train: 23000 examples
+split dev: 690 examples
+split gen: 920 examples
+split switched: 600 examples
+split test: 920 examples
+split train_corpus: 10953 examples
+split real: 912 examples
+leakage check: GEN shares 0 entity surfaces with the synthetic training data (DEV shares 120, by design)
+  GEN coincides with 1 name(s) occurring in the public corpus rows: ['이지은'] — reported, not removed (see leakage_report)
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 9550.91it/s]
+[transformers] [1mXLMRobertaForTokenClassification LOAD REPORT[0m from: FacebookAI/xlm-roberta-base
+Key                         | Status     | 
+----------------------------+------------+-
+lm_head.layer_norm.bias     | UNEXPECTED | 
+lm_head.layer_norm.weight   | UNEXPECTED | 
+roberta.pooler.dense.weight | UNEXPECTED | 
+lm_head.bias                | UNEXPECTED | 
+roberta.pooler.dense.bias   | UNEXPECTED | 
+lm_head.dense.bias          | UNEXPECTED | 
+lm_head.dense.weight        | UNEXPECTED | 
+classifier.bias             | MISSING    | 
+classifier.weight           | MISSING    | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+- MISSING:	those params were newly initialized because missing from the checkpoint. Consider training on your downstream task.
+
+training on 33953 examples ...
+  epoch 1/3 step 100 loss 0.5084
