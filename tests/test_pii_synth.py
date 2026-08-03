@@ -1,0 +1,204 @@
+"""The synthesiser.
+
+The load-bearing test is the round-trip over a large sample: if a generated
+example cannot survive pre-split -> tag -> decode, it is mislabelled training
+data, and no model quality recovers from that. Catching it here makes it a
+generation-time failure rather than a mysterious deficiency later.
+"""
+
+import pytest
+
+from pii.encoding import decode, encode
+from pii.schema import bio_to_spans, normalise, presplit, spans_to_bio
+from pii.synth import (
+    Pools,
+    Synthesiser,
+    has_batchim,
+    luhn_complete,
+    particle,
+    rrn,
+)
+
+
+@pytest.fixture(scope="module")
+def train_pools():
+    return Pools.split(seed=0)[0]
+
+
+@pytest.fixture(scope="module")
+def sample(train_pools):
+    return Synthesiser(train_pools, seed=1).generate(600)
+
+
+def roundtrip(text, spans):
+    units = presplit(text)
+    return bio_to_spans(units, spans_to_bio(units, spans))
+
+
+class TestRoundTripInvariant:
+    def test_every_gold_span_slices_to_its_entity(self, sample):
+        for example in sample:
+            for span in example.spans:
+                assert span.text_from(example.text), "empty span"
+                assert example.text[span.start : span.end] == span.text_from(example.text)
+
+    def test_every_example_survives_the_round_trip(self, sample):
+        """The invariant that makes the training data trustworthy."""
+        failures = [e for e in sample if roundtrip(e.text, e.spans) != e.spans]
+        assert not failures, (
+            f"{len(failures)}/{len(sample)} examples mislabelled, e.g. "
+            f"{failures[0].text!r} -> {[(s.start, s.end, s.label) for s in failures[0].spans]}"
+        )
+
+    def test_spans_never_include_a_trailing_particle(self, sample):
+        """A span ending in a particle is the exact failure that scores zero."""
+        for example in sample:
+            for span in example.spans:
+                surface = span.text_from(example.text)
+                if span.label in ("PER", "ORG"):
+                    assert not surface.endswith(("님", "씨", "군", "양")), surface
+
+    def test_text_is_nfc(self, sample):
+        for example in sample:
+            assert example.text == normalise(example.text)
+
+
+class TestBatchimAwareParticles:
+    @pytest.mark.parametrize("syllable,expected", [("김", True), ("수", False), ("은", True), ("아", False)])
+    def test_batchim_detection(self, syllable, expected):
+        assert has_batchim(syllable) is expected
+
+    def test_particle_allomorph_follows_batchim(self):
+        assert particle("김철수", "topic") == "는"   # 수 has no final consonant
+        assert particle("박지은", "topic") == "은"   # 은 does
+        assert particle("김철수", "subject") == "가"
+        assert particle("박지은", "subject") == "이"
+
+    def test_non_hangul_takes_the_open_form(self):
+        assert particle("John", "topic") == "는"
+
+
+class TestRRN:
+    def test_pre_2020_numbers_satisfy_the_check_digit(self):
+        import random
+
+        rng = random.Random(0)
+        for _ in range(200):
+            value = rrn(rng, post_2020=False).replace("-", "")
+            weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+            expected = (11 - sum(int(d) * w for d, w in zip(value, weights)) % 11) % 10
+            assert int(value[-1]) == expected
+
+    def test_post_2020_numbers_mostly_do_not(self):
+        """The reform randomised the trailing digits; only ~10% pass by chance.
+
+        A generator emitting only valid numbers would teach a distribution that
+        does not exist and invite a checksum-gated detector.
+        """
+        import random
+
+        rng = random.Random(0)
+        values = [rrn(rng, post_2020=True).replace("-", "") for _ in range(2000)]
+        weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+        valid = sum(
+            int(v[-1]) == (11 - sum(int(d) * w for d, w in zip(v, weights)) % 11) % 10 for v in values
+        )
+        assert 0.03 < valid / len(values) < 0.20, f"expected ~10% incidental validity, got {valid / len(values):.3f}"
+
+    def test_both_populations_appear(self):
+        import random
+
+        rng = random.Random(7)
+        values = [rrn(rng) for _ in range(400)]
+        weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+        valid = sum(
+            int(v.replace("-", "")[-1])
+            == (11 - sum(int(d) * w for d, w in zip(v.replace("-", ""), weights)) % 11) % 10
+            for v in values
+        )
+        assert 0.3 < valid / len(values) < 0.8, "the mix must contain both populations"
+
+    def test_shape_is_thirteen_digits(self):
+        import random
+
+        rng = random.Random(0)
+        for _ in range(50):
+            assert len(rrn(rng).replace("-", "")) == 13
+
+
+class TestCards:
+    def test_generated_cards_pass_luhn(self):
+        import random
+
+        rng = random.Random(0)
+        for prefix in ("4", "51", "37", "9430"):
+            number = luhn_complete(prefix, rng)
+            total = 0
+            for index, digit in enumerate(reversed(number)):
+                value = int(digit)
+                if index % 2 == 1:
+                    value *= 2
+                    if value > 9:
+                        value -= 9
+                total += value
+            assert total % 10 == 0, f"{number} fails Luhn"
+
+
+class TestPhones:
+    def test_mobile_numbers_respect_the_numbering_rule(self, train_pools):
+        """010-ABYY-YYYY with A in 2-9; the brief's own example violates this."""
+        synth = Synthesiser(train_pools, seed=3)
+        mobiles = [
+            s.text_from(e.text)
+            for e in (synth.korean_phone() for _ in range(200))
+            for s in e.spans
+        ]
+        for number in mobiles:
+            digits = number.replace("-", "").replace("+82", "0")
+            if digits.startswith("010"):
+                assert digits[3] in "23456789", f"{number} violates 010-ABYY-YYYY"
+
+
+class TestPoolPartition:
+    def test_pools_are_disjoint_so_gen_is_meaningful(self):
+        train, held = Pools.split(seed=0)
+        for field in ("surnames", "given", "en_first", "en_last", "provinces", "roads", "org_bases"):
+            overlap = set(getattr(train, field)) & set(getattr(held, field))
+            assert not overlap, f"{field} leaks between train and GEN: {overlap}"
+
+    def test_partition_is_deterministic(self):
+        assert Pools.split(seed=0)[0].surnames == Pools.split(seed=0)[0].surnames
+
+
+class TestCoverageAndDeterminism:
+    def test_all_seven_types_are_generated(self, sample):
+        produced = {s.label for e in sample for s in e.spans}
+        assert produced == {"PER", "RRN", "PHONE", "EMAIL", "ADDRESS", "CARD", "ORG"}
+
+    def test_all_three_buckets_are_generated(self, sample):
+        assert {e.bucket for e in sample} == {"en", "ko", "code_switched"}
+
+    def test_hard_negatives_are_present(self, sample):
+        """Entities whose final syllable is also a particle."""
+        surfaces = [s.text_from(e.text) for e in sample for s in e.spans]
+        assert any(s.endswith("은") for s in surfaces), "no particle-shaped name ending"
+        assert any(s.endswith("도") or "도 " in s for s in surfaces), "no province-suffix address"
+
+    def test_generation_is_deterministic(self, train_pools):
+        a = Synthesiser(train_pools, seed=5).generate(30)
+        b = Synthesiser(train_pools, seed=5).generate(30)
+        assert [e.text for e in a] == [e.text for e in b]
+
+
+class TestEncodesForTheModel:
+    def test_generated_examples_encode_and_decode_through_the_tokenizer(self, sample):
+        pytest.importorskip("transformers")
+        from transformers import AutoTokenizer
+
+        tok = AutoTokenizer.from_pretrained("FacebookAI/xlm-roberta-base")
+        for example in sample[:40]:
+            enc = encode(example.text, example.spans, tok)
+            words = [example.text[s:e] for s, e in presplit(example.text)]
+            word_ids = tok(words, is_split_into_words=True, truncation=True, max_length=256).word_ids()
+            preds = [l if l != -100 else 0 for l in enc["labels"]]
+            assert decode(example.text, word_ids, preds) == example.spans
