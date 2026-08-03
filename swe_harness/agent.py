@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import inspect
 
+from minisweagent.exceptions import InterruptAgentFlow
 from minisweagent.run.benchmarks.utils.common import ProgressTrackingAgent
 
 from swe_harness import replace_tool
@@ -37,11 +38,28 @@ SUBMIT_RESERVE = 2
 # two calls from the end cannot change that.
 EARLY_WARNING_AT = 0.5
 
+# The reference agent gives up after 3 consecutive format errors, which killed a
+# harness instance at 29 of 40 calls with 11 unspent. Recovering from the model's
+# own malformed output is scaffolding, so the harness is more patient.
+MAX_FORMAT_ERRORS = 8
+
+# A malformed tool call surfaces as a provider exception and killed a baseline
+# instance outright at 10 of 40 calls. Retrying is worth a couple of calls, and
+# each retry is charged to the budget like any other model call.
+QUERY_RETRIES = 2
+
 SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 
 # Present in the probe command so tests can recognise it, and so the probe is
 # greppable in a trajectory when auditing what the harness did.
 SYNTAX_PROBE_MARKER = "__mswea_harness_syntax_probe__"
+REPRO_PROBE_MARKER = "__mswea_harness_repro_probe__"
+
+# Every probe prints this on completion. Its ABSENCE means the probe itself
+# failed rather than found nothing - a distinction that cost two components:
+# both ran subprocess with capture_output=, which is Python 3.7+, while the
+# testbeds pin 3.6. They failed silently in every run and looked like "clean".
+PROBE_OK = "__PROBE_OK__"
 
 # Asks git which files the agent actually touched, then parses those. Keying off
 # observed file state rather than the command text means breakage is caught no
@@ -52,9 +70,11 @@ SYNTAX_PROBE_MARKER = "__mswea_harness_syntax_probe__"
 SYNTAX_PROBE_COMMAND = """python3 -c '
 import ast, subprocess  # __MARKER__
 try:
-    out = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, timeout=20).stdout
+    p = subprocess.Popen(["git", "status", "--porcelain"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = p.communicate(timeout=20)[0].decode("utf-8", "replace")
     changed = [line[3:].strip() for line in out.splitlines() if len(line) > 3]
-except Exception:
+except Exception as exc:
+    print("PROBE_ERROR " + str(exc))
     changed = []
 for path in changed:
     if not path.endswith(".py"):
@@ -65,13 +85,50 @@ for path in changed:
         print(path + ":" + str(exc.lineno) + ": " + str(exc.msg))
     except OSError:
         pass
-' 2>/dev/null""".replace("__MARKER__", SYNTAX_PROBE_MARKER)
+print("__PROBE_OK__")
+'""".replace("__MARKER__", SYNTAX_PROBE_MARKER)
+
+
+# Runs the agent's OWN reproduction scripts before submitting. Deliberately not
+# the benchmark's FAIL_TO_PASS tests, which would leak the evaluation; these are
+# untracked files the agent wrote itself, and across the measured runs the agents
+# created 34 distinct ones. Bounded to 3 scripts and 60s each so a hung or
+# chatty script cannot eat the run.
+REPRO_PROBE_COMMAND = """python3 -c '
+import subprocess  # __MARKER__
+try:
+    p = subprocess.Popen(["git", "status", "--porcelain"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = p.communicate(timeout=20)[0].decode("utf-8", "replace")
+except Exception as exc:
+    print("PROBE_ERROR " + str(exc))
+    out = ""
+scripts = []
+for line in out.splitlines():
+    if not line.startswith("??"):
+        continue
+    path = line[3:].strip()
+    if path.endswith(".py") and ("test" in path.lower() or "repro" in path.lower()):
+        scripts.append(path)
+for path in scripts[:3]:
+    try:
+        proc = subprocess.Popen(["python3", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        combined = proc.communicate(timeout=60)[0].decode("utf-8", "replace")
+    except Exception:
+        continue
+    if proc.returncode != 0:
+        print("FAILED: " + path)
+        print(combined.strip()[-600:])
+print("__PROBE_OK__")
+'""".replace("__MARKER__", REPRO_PROBE_MARKER)
 
 
 class HarnessAgent(ProgressTrackingAgent):
     """Reference-agent behaviour plus scaffolding that recovers lost tasks."""
 
     def __init__(self, *args, **kwargs):
+        # More patience with the model's own malformed output than the reference
+        # agent's default of 3; overridable from config.
+        kwargs.setdefault("max_consecutive_format_errors", MAX_FORMAT_ERRORS)
         super().__init__(*args, **kwargs)
         self._syntax_broken = False
         self._last_command: str | None = None
@@ -79,6 +136,8 @@ class HarnessAgent(ProgressTrackingAgent):
         self._replace_tool_installed = False
         self._warned_no_changes = False
         self._first_warning_call: int | None = None
+        self._warned_repro_failing = False
+        self._broken_probes: set[str] = set()
 
     def _intervene(self, tag: str, body: str) -> None:
         """Say something to the agent, tagged so the trajectory records why.
@@ -128,14 +187,30 @@ class HarnessAgent(ProgressTrackingAgent):
 
     # --- syntax validation -------------------------------------------------
 
+    def _run_probe(self, command: str, name: str) -> str:
+        """Run a probe and return its findings, or "" if it found nothing.
+
+        A probe that did not complete is reported once rather than treated as a
+        clean result, so a broken check cannot masquerade as a passing one.
+        """
+        try:
+            output = (self.env.execute({"command": command}).get("output") or "").strip()
+        except Exception:
+            return ""  # A probe must never fail a run it was only observing.
+        if PROBE_OK not in output:
+            if name not in self._broken_probes:
+                self._broken_probes.add(name)
+                self.logger.warning("harness probe %s did not complete: %s", name, output[:200])
+            return ""
+        return output.replace(PROBE_OK, "").strip()
+
     def _probe_syntax(self) -> str:
         """Return parse errors in files the agent has changed, or "" if clean."""
-        try:
-            result = self.env.execute({"command": SYNTAX_PROBE_COMMAND})
-        except Exception:
-            # A probe must never be able to fail a run it was only observing.
-            return ""
-        return (result.get("output") or "").strip()
+        return self._run_probe(SYNTAX_PROBE_COMMAND, "syntax")
+
+    def _probe_repro(self) -> str:
+        """Run the agent's own reproduction scripts; return failures, or ""."""
+        return self._run_probe(REPRO_PROBE_COMMAND, "repro")
 
     def _validate_syntax(self) -> None:
         problems = self._probe_syntax()
@@ -260,8 +335,55 @@ class HarnessAgent(ProgressTrackingAgent):
             )
             return
 
+        if not self._warned_repro_failing:
+            failures = self._probe_repro()
+            if failures:
+                self._warned_repro_failing = True
+                self._intervene(
+                    "repro_still_failing",
+                    (
+                        "<harness_intervention>\n"
+                        "You have a patch, but a reproduction script you wrote yourself still "
+                        "fails. A patch that parses is not a patch that works - three of the "
+                        "last run's five submissions fixed nothing. Read this and fix the cause "
+                        "before the budget ends:\n\n"
+                        f"{failures}\n"
+                        "</harness_intervention>"
+                    ),
+                )
+                return
+
         # Raises Submitted from the environment, which ends the run.
         self.env.execute({"command": f"echo {SUBMIT_MARKER} && git diff"})
+
+    def query(self) -> dict:
+        """Retry a model call that fails on the model's own malformed output.
+
+        A provider-side parse failure ends the reference agent's run outright -
+        it cost a baseline instance 30 of its 40 calls. Retries are charged to
+        the budget, since each one is a real model call.
+        """
+        last_error: Exception | None = None
+        for attempt in range(QUERY_RETRIES + 1):
+            try:
+                return super().query()
+            except InterruptAgentFlow:
+                raise  # Budget and submission signals must pass straight through.
+            except Exception as exc:  # noqa: BLE001 - provider errors are not a fixed class
+                last_error = exc
+                if attempt == QUERY_RETRIES:
+                    break
+                self._intervene(
+                    "query_retry",
+                    (
+                        "<harness_intervention>\n"
+                        "Your last response could not be parsed as a tool call and was "
+                        f"rejected by the model server ({type(exc).__name__}). Reply again "
+                        "with a single, well-formed bash tool call and nothing else.\n"
+                        "</harness_intervention>"
+                    ),
+                )
+        raise last_error  # type: ignore[misc]
 
     def step(self) -> list[dict]:
         if not self._replace_tool_installed:

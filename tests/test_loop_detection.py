@@ -6,7 +6,7 @@ same way. That single loop consumed 60% of the budget.
 """
 
 from swe_harness.agent import SYNTAX_PROBE_MARKER
-from swe_harness.testing import assistant, output
+from swe_harness.testing import assistant, output, probe_output
 from tests.test_agent import REPEATED_HEREDOC, run
 
 FAILURE = output("ImproperlyConfigured: settings are not configured", returncode=1)
@@ -16,7 +16,7 @@ class TestLoopDetection:
     def test_interrupts_a_repeated_command(self, build_agent):
         agent, _, _ = build_agent(
             [assistant(REPEATED_HEREDOC)],  # ScriptedModel repeats the last turn forever
-            responses=[(SYNTAX_PROBE_MARKER, output("")), ("cat >", FAILURE)],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output("")), ("cat >", FAILURE)],
             step_limit=6,
         )
         run(agent)
@@ -29,7 +29,7 @@ class TestLoopDetection:
     def test_interruption_names_the_command_and_forbids_repeating_it(self, build_agent):
         agent, _, _ = build_agent(
             [assistant(REPEATED_HEREDOC)],
-            responses=[(SYNTAX_PROBE_MARKER, output("")), ("cat >", FAILURE)],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output("")), ("cat >", FAILURE)],
             step_limit=6,
         )
         run(agent)
@@ -41,7 +41,7 @@ class TestLoopDetection:
     def test_run_continues_after_an_interruption(self, build_agent):
         agent, model, _ = build_agent(
             [assistant(REPEATED_HEREDOC)],
-            responses=[(SYNTAX_PROBE_MARKER, output("")), ("cat >", FAILURE)],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output("")), ("cat >", FAILURE)],
             step_limit=6,
         )
         run(agent)
@@ -53,7 +53,7 @@ class TestLoopDetection:
         spaced = REPEATED_HEREDOC.replace("cat >", "cat    >")
         agent, _, _ = build_agent(
             [assistant(REPEATED_HEREDOC), assistant(spaced), assistant(REPEATED_HEREDOC), assistant(spaced)],
-            responses=[(SYNTAX_PROBE_MARKER, output("")), ("cat", FAILURE)],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output("")), ("cat", FAILURE)],
             step_limit=4,
         )
         run(agent)
@@ -66,7 +66,7 @@ class TestLoopDetection:
     def test_distinct_commands_do_not_trigger_it(self, build_agent):
         agent, _, _ = build_agent(
             [assistant("ls"), assistant("cat a.py"), assistant("grep -r x ."), assistant("python -m pytest")],
-            responses=[(SYNTAX_PROBE_MARKER, output(""))],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output(""))],
             step_limit=4,
         )
         run(agent)
@@ -79,7 +79,7 @@ class TestLoopDetection:
     def test_intervention_is_recorded_for_auditing(self, build_agent):
         agent, _, _ = build_agent(
             [assistant(REPEATED_HEREDOC)],
-            responses=[(SYNTAX_PROBE_MARKER, output("")), ("cat >", FAILURE)],
+            responses=[(SYNTAX_PROBE_MARKER, probe_output("")), ("cat >", FAILURE)],
             step_limit=6,
         )
         run(agent)

@@ -6,7 +6,7 @@ instance scored unresolved.
 """
 
 from swe_harness.agent import SYNTAX_PROBE_MARKER
-from swe_harness.testing import SUBMIT_MARKER, assistant, output
+from swe_harness.testing import SUBMIT_MARKER, assistant, output, probe_output
 from tests.test_agent import run
 
 REAL_DIFF = "diff --git a/django/forms/fields.py b/django/forms/fields.py\n+    result.error_messages = {}\n"
@@ -15,7 +15,7 @@ REAL_DIFF = "diff --git a/django/forms/fields.py b/django/forms/fields.py\n+    
 def _submits(diff: str = REAL_DIFF, syntax: str = ""):
     """Environment where a patch exists and the submit marker ends the run."""
     return [
-        (SYNTAX_PROBE_MARKER, output(syntax)),
+        (SYNTAX_PROBE_MARKER, probe_output(syntax)),
         (SUBMIT_MARKER, output(f"{SUBMIT_MARKER}\n{diff}")),
         ("git diff", output(diff)),
     ]
@@ -129,3 +129,65 @@ class TestSubmissionGate:
         assert agent._first_warning_call <= 12, (
             f"warned at call {agent._first_warning_call} of 20 — too late to act on"
         )
+
+
+class TestBehaviouralVerification:
+    """Three of the last run's five submissions fixed nothing.
+
+    A patch that parses is not a patch that works, so the gate runs the agent's
+    own reproduction script before submitting.
+    """
+
+    def test_holds_back_a_patch_whose_repro_still_fails(self, build_agent):
+        from swe_harness.agent import REPRO_PROBE_MARKER
+
+        agent, _, _ = build_agent(
+            [assistant("echo done")],
+            responses=[
+                (SYNTAX_PROBE_MARKER, probe_output("")),
+                (REPRO_PROBE_MARKER, probe_output("FAILED: test_issue.py\nAssertionError: still broken")),
+                (SUBMIT_MARKER, output(f"{SUBMIT_MARKER}\n{REAL_DIFF}")),
+                ("git diff", output(REAL_DIFF)),
+            ],
+            step_limit=4,
+        )
+        run(agent)
+
+        warnings = [
+            m for m in agent.messages if m.get("extra", {}).get("harness_intervention") == "repro_still_failing"
+        ]
+        assert warnings, "the agent must be told its own repro still fails, before the patch ships"
+        text = " ".join(str(m.get("content", "")) for m in agent.messages)
+        assert "test_issue.py" in text, "the failing script and its output must be surfaced"
+        assert "AssertionError: still broken" in text
+
+    def test_submits_when_the_repro_passes(self, build_agent):
+        from swe_harness.agent import REPRO_PROBE_MARKER
+
+        agent, _, _ = build_agent(
+            [assistant("echo done")],
+            responses=[
+                (SYNTAX_PROBE_MARKER, probe_output("")),
+                (REPRO_PROBE_MARKER, probe_output("")),
+                (SUBMIT_MARKER, output(f"{SUBMIT_MARKER}\n{REAL_DIFF}")),
+                ("git diff", output(REAL_DIFF)),
+            ],
+            step_limit=4,
+        )
+        assert run(agent)["exit_status"] == "Submitted"
+
+    def test_a_failing_repro_blocks_only_once(self, build_agent):
+        """It must warn, not deadlock: the patch still ships if nothing improves."""
+        from swe_harness.agent import REPRO_PROBE_MARKER
+
+        agent, _, _ = build_agent(
+            [assistant("echo done")],
+            responses=[
+                (SYNTAX_PROBE_MARKER, probe_output("")),
+                (REPRO_PROBE_MARKER, probe_output("FAILED: test_issue.py")),
+                (SUBMIT_MARKER, output(f"{SUBMIT_MARKER}\n{REAL_DIFF}")),
+                ("git diff", output(REAL_DIFF)),
+            ],
+            step_limit=6,
+        )
+        assert run(agent)["exit_status"] == "Submitted", "must not withhold the patch forever"

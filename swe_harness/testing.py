@@ -34,6 +34,18 @@ def output(text: str = "", returncode: int = 0) -> dict:
     return {"returncode": returncode, "output": text}
 
 
+def probe_output(findings: str = "") -> dict:
+    """A probe result that *completed*, carrying the sentinel the harness needs.
+
+    Use this for probe responses rather than `output`: a probe reply without the
+    sentinel means the probe itself failed, which is a different thing from
+    finding nothing, and the harness treats it as such.
+    """
+    from swe_harness.agent import PROBE_OK
+
+    return output((findings + "\n" + PROBE_OK).strip())
+
+
 class ScriptedModel:
     """Replays a fixed list of assistant turns, one per query.
 
