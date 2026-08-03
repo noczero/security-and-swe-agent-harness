@@ -33,3 +33,10 @@ __pycache__/
 
 # results/ is evidence, not build output: the brief asks for the run logs and
 # reasoning traces of both runs, so trajectories and logs are both committed.
+#
+# The exception is the raw console capture of each run's stdout: it is a live
+# progress table repainted tens of thousands of times (57 MB of it for the
+# harness run) and carries no information the structured log lacks. The real
+# per-run log lives at results/<run>/minisweagent.log and IS committed - do not
+# widen this rule to cover it, which is a mistake already made once.
+results/*-run.log
