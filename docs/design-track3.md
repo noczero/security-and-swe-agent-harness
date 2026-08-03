@@ -65,8 +65,9 @@ harness run. Comparing behaviour is more revealing than comparing scores:
 | | reference agent | harness |
 | --- | ---: | ---: |
 | Submitted a patch | **1/8** | **5/8** |
-| Redundant commands | 69/280 (**25%**) | 30/296 (**10%**) |
-| Instances resolved | 1/8 | 2/8 |
+| Redundant commands | 69/280 (**25%**) | 41/297 (**14%**) |
+| Never ran `git diff` themselves | 7/8 | 8/8 (the harness runs it) |
+| Instances resolved | 1/8 | **2/8** |
 
 The mechanisms plainly do what they were built to do: submissions rose from 1 to 5, and wasted
 commands more than halved.
@@ -156,9 +157,21 @@ wrong shell (the container's default python3 is 3.11; the agent's is 3.6), then 
 files. It is now verified against the exact file that crashed, in the agent's own environment, with
 a check that non-ASCII bytes survive the write.
 
-**The honest reading is that the lift already measured came from the three components that worked.**
-Whether the fourth adds anything is still an open question at the time of writing, and if it adds
-nothing, that is the result.
+**It was then measured, and it adds nothing.** With the tool finally working the entire run was
+repeated. The outcome is identical to the run in which the tool was inert — 2/8 resolved, 5/8
+submitted, +1 either way — and the trajectories say why:
+
+> Across the run the model invoked `hreplace` **17 times: 3 succeeded, 14 failed.** Every one of the
+> 14 failed because the model omitted the `<<<OLD`/`<<<NEW`/`<<<END` markers.
+
+The tool does exactly what it was built to do. The model cannot reliably produce the interface I
+designed for it, so the component spent 17 of a 40-call budget to make 3 edits and moved the score
+not at all. **The measured +1 comes from loop detection and verifier-gated submission.**
+
+The lesson is not that structured editing is a bad idea — it is that a tool's interface is part of
+the tool, and an interface a 9B model cannot emit is not a working tool no matter how correct its
+logic. A single-line `old→new` argument form, or accepting a plain unified diff, would likely have
+fared better. It is kept in the repo and reported as a negative result rather than quietly deleted.
 
 **Model provenance.** The pinned model is a community fine-tune of an *abliterated* Qwen3.5-9B with
 no stated license, chosen by the project owner over my recommendation of the official `qwen3.5:9b`
@@ -203,8 +216,8 @@ It is listed under Next steps instead.
 - **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
   caught.
 - **k=1 measures no run-to-run variance** by design.
-- **The structured replace tool is unproven in a scored run.** Three environment bugs, no successful
-  edit in any completed run so far (see above).
+- **The structured replace tool contributes nothing.** It works, but the model produced its required
+  format only 3 times in 17 attempts, and the run scores identically with the tool inert.
 - **The model intermittently emits unparseable tool calls**, which kills a run outright. It cost the
   baseline one of eight instances; neither agent recovers from it.
 
@@ -221,9 +234,18 @@ It is listed under Next steps instead.
 
 ## Time invested and scope
 
-Roughly one working day of concentrated effort, most of it spent on de-risking rather than code:
-pinning the toolchain, proving the pipeline end to end, and capturing the baseline failure that
-determined the design. The harness itself is a few hundred lines.
+Roughly one working day of concentrated effort spread over two calendar days, of which the large
+majority went to things other than writing the harness:
+
+- **De-risking before any code**: pinning the toolchain, proving the pipeline end to end, and
+  capturing the baseline failure that determined the design.
+- **Benchmark runs**: ~2h45m for the baseline and ~3h for each harness run, three harness runs in
+  total (two discarded), all unattended.
+- **Chasing environment bugs in one component**: three separate failures in the replace tool, each
+  found only after a run had already been spent.
+
+The harness itself is a few hundred lines. That ratio is the honest headline: on this task the
+engineering was mostly measurement, verification and re-verification, not authorship.
 
 **Scope reductions:**
 
@@ -231,9 +253,9 @@ determined the design. The harness itself is a few hundred lines.
    local-model route consumed the wall-clock budget a second track would have needed.
 2. **The submission gate does not run the repository's tests** (see above). All four harness
    components were built, but this component is weaker than specified.
-3. **The structured replace tool contributed nothing measurable.** It was built, but three
-   environment bugs meant it performed no successful edit in any completed run. The measured lift
-   comes from the other three components.
+3. **The structured replace tool contributed nothing measurable.** Built and eventually working, but
+   the model emitted its required format only 3 times in 17 attempts, and the run scores identically
+   without it. The measured lift comes from the other three components.
 
 Both are stated here rather than left for a reader to discover, because a code review caught the
 second one after the design doc had already claimed nothing was cut — which was wrong when written.
