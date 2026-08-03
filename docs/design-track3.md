@@ -139,6 +139,41 @@ names the observation that motivated it.
 | Format-error tolerance raised from 3 to 8 | A harness instance died at 29 of 40 with 11 calls unspent |
 | Replace-tool errors print the full template | 14 of its 17 failures were a missing marker |
 
+### Context engineering, and the line I drew around it
+
+The first run's failures cluster where you would expect if instructions decay with distance:
+
+| instruction | distance at the point it was needed |
+| --- | --- |
+| The edit-tool contract | every one of the 14 failures came **7k–15.5k tokens** after it was shown (median ~13k) |
+| The submit protocol (message 2) | **~25k tokens** behind by run's end — and 7 of 8 agents never followed it |
+
+That is lost-in-the-middle, so the response is to **restate the contract at the point of need**, not
+to reword it at the start:
+
+- **Contract restatement** — after a malformed edit call, the exact shape is repeated beside the
+  error. Bounded to twice so it cannot flood the context.
+- **Progress anchor** — every 10 steps, a short note giving the step count, the current `git diff
+  --stat`, and how the run ends. Deliberately about *run state only*.
+
+**Where the line is.** Rewriting the system prompt was considered and rejected. It is permitted —
+prompts are part of a harness, and SWE-agent beats mini-swe-agent partly on prompt and tool design —
+but tuning prompt wording against eight instances whose failures I had already read is the textbook
+way to overfit an evaluation, and it is the same reasoning that kept a `django__django-12262`-shaped
+retry out of the first submission. So the injected text carries **no domain hints**: nothing about
+django settings, nothing about these repositories. It restates contracts the agent was already given
+and reports state the agent could have queried itself.
+
+This also preserves a property worth keeping: neither run's config is touched. `swebench.yaml` is
+byte-identical for both, and the harness still differs from the reference agent by exactly one
+swapped symbol.
+
+**Considered and declined: compacting stale observations.** The usual next step is summarising or
+dropping old tool output. The measured peak context was ~42k tokens against a 131k window, so
+capacity is not the binding constraint — only attention quality is, which is a weaker justification.
+It would also mean sending a different message list than the one saved as the trajectory, making the
+evidence no longer a record of what the model actually saw. Not worth that trade here.
+
 **Does raising format-error tolerance break budget parity?** No, and the distinction matters. Budget
 is **LLM calls**, capped at 40 for both runs, and a format error consumes a call exactly like any
 other. The harness does not get more calls — it declines to abandon the remainder when the model

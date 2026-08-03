@@ -61,6 +61,26 @@ REPRO_PROBE_MARKER = "__mswea_harness_repro_probe__"
 # testbeds pin 3.6. They failed silently in every run and looked like "clean".
 PROBE_OK = "__PROBE_OK__"
 
+# Context engineering. Measured on the first harness run: every hreplace failure
+# happened 7k-15.5k tokens after the tool contract was shown (median ~13k), and
+# by the end of a run the submit protocol sits ~25k tokens back - which is where
+# 7 of 8 agents lost it. Both are lost-in-the-middle, so the fix is to restate
+# the contract at the point of need rather than to reword it at the start.
+ANCHOR_EVERY = 10
+MAX_CONTRACT_REMINDERS = 2
+
+# One source for the replace-tool contract, used both when announcing it and when
+# restating it after a malformed call, so the two cannot drift apart.
+REPLACE_TOOL_CONTRACT = (
+    "hreplace path/to/file.py <<'HEOF'\n"
+    "<<<OLD\n"
+    "        the exact existing lines, with their real indentation\n"
+    "<<<NEW\n"
+    "        the replacement lines, with their real indentation\n"
+    "<<<END\n"
+    "HEOF"
+)
+
 # Asks git which files the agent actually touched, then parses those. Keying off
 # observed file state rather than the command text means breakage is caught no
 # matter how the edit was made — sed, heredoc, redirect or editor.
@@ -139,6 +159,8 @@ class HarnessAgent(ProgressTrackingAgent):
         self._warned_repro_failing = False
         self._repro_checked = False
         self._broken_probes: set[str] = set()
+        self._contract_reminders = 0
+        self._last_anchor = 0
 
     def _intervene(self, tag: str, body: str) -> None:
         """Say something to the agent, tagged so the trajectory records why.
@@ -262,13 +284,7 @@ class HarnessAgent(ProgressTrackingAgent):
                     "`sed` for source edits: `sed` escapes are easy to get wrong and a botched "
                     "one silently corrupts indentation. This replaces text literally and fails "
                     "loudly unless it matches exactly once.\n\n"
-                    "hreplace path/to/file.py <<'HEOF'\n"
-                    "<<<OLD\n"
-                    "        the exact lines to replace, with their real indentation\n"
-                    "<<<NEW\n"
-                    "        the replacement lines, with their real indentation\n"
-                    "<<<END\n"
-                    "HEOF\n"
+                    + REPLACE_TOOL_CONTRACT + "\n"
                     "</harness_tool>"
             ),
         )
@@ -394,11 +410,68 @@ class HarnessAgent(ProgressTrackingAgent):
     def step(self) -> list[dict]:
         if not self._replace_tool_installed:
             self._install_replace_tool()
+        if self.n_calls and self.n_calls - self._last_anchor >= ANCHOR_EVERY:
+            self._anchor()
         if self._past_early_warning():
             self._warn_if_nothing_edited()
         if self._budget_nearly_spent():
             self._gate_submission()
         return super().step()
+
+    # --- context engineering ------------------------------------------------
+
+    def _restate_contract_if_misused(self, actions: list[dict], observations: list[dict]) -> None:
+        """Restate the edit contract right after a malformed call.
+
+        The contract is shown once, then buried: every observed failure came
+        7k-15.5k tokens later. Restating it beside the error puts it back in
+        reach at the only moment it matters.
+        """
+        if self._contract_reminders >= MAX_CONTRACT_REMINDERS:
+            return
+        used_tool = any("hreplace" in (a.get("command") or "") for a in actions)
+        if not used_tool:
+            return
+        failed = any("REPLACE FAILED" in str(o.get("content") or "") for o in observations)
+        if not failed:
+            return
+        self._contract_reminders += 1
+        self._intervene(
+            "contract_restated",
+            (
+                "<harness_tool>\n"
+                "That edit call was malformed. The exact shape, again:\n\n"
+                + REPLACE_TOOL_CONTRACT + "\n\n"
+                "All three marker lines are required. If this is awkward, plain `sed` still "
+                "works - just check the indentation afterwards.\n"
+                "</harness_tool>"
+            ),
+        )
+
+    def _anchor(self) -> None:
+        """Restate where the run stands and how it ends.
+
+        The submit protocol arrives in message two and is ~25k tokens behind by
+        the end, which is where most runs lose it. This is deliberately about
+        run state only - no hints about the task, which would be tuning to the
+        instances rather than to the mechanism.
+        """
+        self._last_anchor = self.n_calls
+        remaining = self.config.step_limit - self.n_calls
+        stat = (self.env.execute({"command": "git diff --stat"}).get("output") or "").strip()
+        patch_state = stat.splitlines()[-1].strip() if stat else "no tracked files modified yet"
+        self._intervene(
+            "progress_anchor",
+            (
+                "<harness_status>\n"
+                f"Step {self.n_calls} of {self.config.step_limit}; {remaining} left.\n"
+                f"Current patch: {patch_state}\n"
+                "Only an edit to a source file scores. When the budget runs out the harness "
+                "runs `git diff` and submits whatever is in the working tree, so make sure "
+                "your intended change is actually applied.\n"
+                "</harness_status>"
+            ),
+        )
 
     def execute_actions(self, message: dict) -> list[dict]:
         observations = super().execute_actions(message)
@@ -406,4 +479,5 @@ class HarnessAgent(ProgressTrackingAgent):
         if actions:
             self._validate_syntax()
             self._check_for_loop(actions)
+            self._restate_contract_if_misused(actions, observations)
         return observations
