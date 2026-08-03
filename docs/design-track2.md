@@ -194,6 +194,13 @@ available, and it is cheap — the generator already supports it.
 says nothing about the five types above and its micro-F1 is not comparable with the synthetic
 sets' — different types, different text. PER 0.766, ORG 0.648 on naturally-occurring sentences.
 
+And it is **quarantined by row, not by entity**. A news corpus mentions the same people and
+organisations repeatedly, so the leakage report shows `real` sharing **315 entity surfaces** with
+the corpus rows used in training. Its 0.7142 measures performance on unseen *sentences* about
+partly-seen *entities* — not clean generalisation. `gen` is the set with the strong claim behind
+it; `real` is the set with the realistic text. Neither is both, and quarantining by entity is the
+fix.
+
 ## The baseline, and the most honest number in this document
 
 `fastino/gliner2-privacy-filter-PII-multi`, zero-shot, on the same sentences, scored with the same

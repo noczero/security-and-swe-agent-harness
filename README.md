@@ -27,7 +27,7 @@ serves on **CPU** at **15.6 ms/sentence**, and makes **no network calls** at inf
 | `dev` | shares pools **and** scaffolds with training | **1.0000** ← *memorisation, not skill* |
 | `gen` | held-out entity pools **and** held-out scaffolds | **0.7947** |
 | `switched` | EN-KO code-switched, held-out pools | **0.7918** |
-| `real` | public corpus rows quarantined from training | **0.7142** |
+| `real` | public corpus rows quarantined from training *(by row, not by entity — see below)* | **0.7142** |
 
 **The headline number is 0.7947, not 1.0000.** `dev` scored a perfect F1 on every single entity
 type, and it is reported precisely so that nobody can quote it as model quality. The 0.21
@@ -83,6 +83,11 @@ that follows 주민등록번호*, not the RRN's structure. RRN, PHONE and CARD a
 drawn from a pool, so for those types `gen` differs from `dev` by the sentence scaffold alone —
 their scores isolate frame memorisation exactly. Two scaffolds per type is too few. That is a
 **data** finding, and it is the cheapest high-value fix available.
+
+One caveat on `real` that belongs next to its number: it is quarantined **by row, not by entity**,
+and a news corpus mentions the same people repeatedly — so it shares **315 entity surfaces** with
+the training rows. Its 0.7142 measures unseen *sentences* about partly-seen *entities*. `gen` is
+the set with the strong claim behind it; `real` is the set with the realistic text.
 
 ## Run it
 

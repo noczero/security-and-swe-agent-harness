@@ -181,6 +181,22 @@ because the two mean opposite things:
   **reported, not removed**: deleting them would strip exactly the most common names from the
   held-out set and bias it in the model's favour.
 
+Measured on the reported run:
+
+| split | shares surfaces with our generator | shares surfaces with corpus rows |
+| --- | ---: | ---: |
+| `dev` | 180 *(by design — it is the optimistic set)* | 2 |
+| `gen` | **0** *(asserted; the run aborts otherwise)* | 3 |
+| `switched` | **0** | 0 |
+| `real` | 3 | **315** |
+
+**That last cell qualifies `real`'s score and should not be read past.** `real` is held out by row,
+not by entity, and a news corpus mentions the same people and organisations repeatedly — so 315 of
+its entity surfaces were also seen during training. Its 0.7142 is therefore **not** a clean
+generalisation measurement for names; it measures performance on unseen *sentences* about
+partly-seen *entities*. `gen` is the set with the strong claim behind it. Quarantining by entity
+instead of by row would fix this, and would be the right thing to do next.
+
 ---
 
 ## 5. Known failure modes and limitations
