@@ -1,0 +1,85 @@
+device: train=mps eval=cpu  seed=0
+training scaffolds: (0, 1, 2, 3, 4, 5)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+corpora: KLUE-NER -> 1252 usable rows
+corpora: Few-NERD -> 1008 usable rows
+split train: 11500 examples
+split dev: 460 examples
+split gen: 920 examples
+split switched: 400 examples
+split test: 920 examples
+split train_corpus: 10848 examples
+split real: 452 examples
+leakage check: GEN shares 0 entity surfaces with the synthetic training data (DEV shares 79, by design)
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 9489.38it/s]
+[transformers] [1mXLMRobertaForTokenClassification LOAD REPORT[0m from: FacebookAI/xlm-roberta-base
+Key                         | Status     | 
+----------------------------+------------+-
+lm_head.dense.bias          | UNEXPECTED | 
+roberta.pooler.dense.bias   | UNEXPECTED | 
+lm_head.layer_norm.weight   | UNEXPECTED | 
+lm_head.layer_norm.bias     | UNEXPECTED | 
+roberta.pooler.dense.weight | UNEXPECTED | 
+lm_head.bias                | UNEXPECTED | 
+lm_head.dense.weight        | UNEXPECTED | 
+classifier.weight           | MISSING    | 
+classifier.bias             | MISSING    | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+- MISSING:	those params were newly initialized because missing from the checkpoint. Consider training on your downstream task.
+
+training on 22348 examples ...
+  epoch 1/3 step 100 loss 0.5459
+  epoch 1/3 step 200 loss 0.3013
+  epoch 1/3 step 300 loss 0.1911
+  epoch 1/3 step 400 loss 0.1784
+  epoch 1/3 step 500 loss 0.2061
+  epoch 1/3 step 600 loss 0.1482
+  epoch 1/3 step 700 loss 0.0940
+  epoch 1/3 step 800 loss 0.1451
+  epoch 1/3 step 900 loss 0.1320
+  epoch 1/3 step 1000 loss 0.0528
+  epoch 1/3 step 1100 loss 0.0675
+  epoch 1/3 step 1200 loss 0.0448
+  epoch 1/3 step 1300 loss 0.0524
+  epoch 2/3 step 1400 loss 0.0225
+  epoch 2/3 step 1500 loss 0.0404
+  epoch 2/3 step 1600 loss 0.0068
+  epoch 2/3 step 1700 loss 0.1139
+  epoch 2/3 step 1800 loss 0.0610
+  epoch 2/3 step 1900 loss 0.0103
+  epoch 2/3 step 2000 loss 0.0029
+  epoch 2/3 step 2100 loss 0.0190
+  epoch 2/3 step 2200 loss 0.0221
+  epoch 2/3 step 2300 loss 0.0427
+  epoch 2/3 step 2400 loss 0.0291
+  epoch 2/3 step 2500 loss 0.0012
+  epoch 2/3 step 2600 loss 0.0079
+  epoch 2/3 step 2700 loss 0.0776
+  epoch 3/3 step 2800 loss 0.0029
+  epoch 3/3 step 2900 loss 0.0570
+  epoch 3/3 step 3000 loss 0.0608
+  epoch 3/3 step 3100 loss 0.0126
+  epoch 3/3 step 3200 loss 0.0005
+  epoch 3/3 step 3300 loss 0.0113
+  epoch 3/3 step 3400 loss 0.0235
+  epoch 3/3 step 3500 loss 0.0715
+  epoch 3/3 step 3600 loss 0.0054
+  epoch 3/3 step 3700 loss 0.0107
+  epoch 3/3 step 3800 loss 0.0027
+  epoch 3/3 step 3900 loss 0.0223
+  epoch 3/3 step 4000 loss 0.0260
+  epoch 3/3 step 4100 loss 0.0119
+trained 4191 steps in 30.9 min (442 ms/step, final loss 0.0019)
+peak MPS driver allocation: 14.86 GB
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.84it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.83it/s]
+weights saved to /private/tmp/claude-501/-Users-satrya-Documents-Code-smart-m2m-ai-engineer-hw/b50c0a12-7d63-43ca-8b65-ca8e73cf3e46/scratchpad/w-G-corpus-x6
+
+dev       micro-F1 1.0000  macro-F1 1.0000  (424 gold spans, 5.0 ms/sentence)
+gen       micro-F1 0.9687  macro-F1 0.9714  (874 gold spans, 4.6 ms/sentence)
+switched  micro-F1 0.9745  macro-F1 0.9837  (800 gold spans, 4.8 ms/sentence)
+real      micro-F1 0.7029  macro-F1 0.6841  (804 gold spans, 16.8 ms/sentence)
+
+wrote results/pii-experiments/G-corpus-x6/metrics.json and results/pii-experiments/G-corpus-x6/REPORT.md
+total wall clock 31.4 min, peak process RSS 2.01 GB
