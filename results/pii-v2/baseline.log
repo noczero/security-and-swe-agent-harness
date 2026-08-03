@@ -1,0 +1,31 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+loading fastino/gliner2-privacy-filter-PII-multi ...
+[transformers] You are using a model of type `extractor` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+============================================================
+🧠 Model Configuration
+============================================================
+Encoder model      : microsoft/mdeberta-v3-base
+Counting layer     : count_lstm
+Token pooling      : first
+============================================================
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 9626.84it/s]
+also scoring our model from models/pii-xlmr-v2
+  gen: 200/920
+  gen: 400/920
+  gen: 600/920
+  gen: 800/920
+gen       strict micro-F1 0.6130 · relaxed 0.9385 (874 gold spans, 52.6 ms/sentence)
+  ours    strict micro-F1 0.9711 · relaxed 0.9904
+  switched: 200/600
+  switched: 400/600
+  switched: 600/600
+switched  strict micro-F1 0.5083 · relaxed 0.9698 (1200 gold spans, 53.3 ms/sentence)
+  ours    strict micro-F1 0.9161 · relaxed 0.9748
+  real: 200/912
+  real: 400/912
+  real: 600/912
+  real: 800/912
+real      strict micro-F1 0.4778 · relaxed 0.7808 (1701 gold spans, 60.2 ms/sentence)
+  ours    strict micro-F1 0.7356 · relaxed 0.8363
+
+wrote results/pii-v2/baseline.json and results/pii-v2/BASELINE.md

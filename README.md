@@ -5,7 +5,7 @@ Two tracks were completed.
 | | Track | Result |
 | --- | --- | --- |
 | **Track 3** | SWE agent beating the benchmark's own reference agent on identical model, seeds and budget | **2/8 vs 1/8 — lift +1**, no regressions |
-| **Track 2** | Bilingual EN/KO PII detection and redaction, on-premises, no external API | **0.7947 exact-span F1** on held-out generators, vs **0.4625** for the strongest off-the-shelf model |
+| **Track 2** | Bilingual EN/KO PII detection and redaction, on-premises, no external API | **0.9711 exact-span F1** on held-out generators, **0.9804** on an untouched third partition |
 
 Track 1 was not attempted.
 
@@ -17,7 +17,7 @@ Track 1 was not attempted.
 # Track 2 — bilingual (EN/KO) PII detection and redaction
 
 A fine-tuned `xlm-roberta-base` span tagger for seven PII types — `PER`, `RRN`, `PHONE`, `EMAIL`,
-`ADDRESS`, `CARD`, `ORG` — across English, Korean and code-switched text. Trains in 27 minutes,
+`ADDRESS`, `CARD`, `ORG` — across English, Korean and code-switched text. Trains in 43 minutes,
 serves on **CPU** at **15.6 ms/sentence**, and makes **no network calls** at inference.
 
 ## Result
@@ -25,14 +25,43 @@ serves on **CPU** at **15.6 ms/sentence**, and makes **no network calls** at inf
 | set | what it measures | micro-F1 |
 | --- | --- | ---: |
 | `dev` | shares pools **and** scaffolds with training | **1.0000** ← *memorisation, not skill* |
-| `gen` | held-out entity pools **and** held-out scaffolds | **0.7947** |
-| `switched` | EN-KO code-switched, held-out pools | **0.7918** |
-| `real` | public corpus rows quarantined from training *(by row, not by entity — see below)* | **0.7142** |
+| `gen` | held-out entity pools **and** held-out scaffolds | **0.9711** |
+| `test` | a third partition, scored once, nothing tuned against it | **0.9804** |
+| `switched` | EN-KO code-switched, held-out pools | **0.9161** |
+| `real` | public corpus rows quarantined from training *(by row, not by entity — see below)* | **0.7356** |
 
-**The headline number is 0.7947, not 1.0000.** `dev` scored a perfect F1 on every single entity
-type, and it is reported precisely so that nobody can quote it as model quality. The 0.21
-dev-to-gen gap is the most useful measurement in the submission: it is how much of the perfect
-score came from having seen those entities in those sentence frames.
+**The headline number is 0.9711, not 1.0000.** `dev` scored a perfect F1 on every single entity
+type, and it is reported precisely so that nobody can quote it as model quality.
+
+### What the optimisation actually bought
+
+Against the first shipped model, comparing like with like:
+
+| set | first model | after optimisation | change | outside the noise floor? |
+| --- | ---: | ---: | ---: | --- |
+| `gen` | 0.8126 | **0.9711** | +0.159 | **yes** — 9× |
+| `switched` | 0.7202 | **0.9161** | +0.196 | **yes** — 5× |
+| `real` | 0.7142 | **0.7356** | +0.021 | **no** — exactly at it |
+
+**That noise floor is measured, not assumed.** Training on MPS is not reproducible, so one
+configuration was trained twice with an identical seed: the two runs differ by **0.018 on `gen`,
+0.037 on `switched` and 0.022 on `real`**. Most of the smaller improvements recorded during the
+sweep sit inside that spread and are not real.
+
+So the honest summary is: **a large, genuine gain on our own generator's held-out sets, and no
+demonstrable gain on real prose.** `real` is the only signal here about text we did not write, it
+covers two of the seven types, and it did not move beyond noise.
+
+The `gen` and `switched` figures for the first model are its **re-scored** values on the current
+evaluation sets. The evaluation changed during optimisation — negatives were added — and comparing
+across that change would repeat a mistake made once already. `real` needs no such adjustment: same
+corpus limit, same quarantine, same 1,701 gold spans.
+
+### The real win: the dev-to-gen gap collapsed
+
+**0.2053 → 0.0289.** The model now generalises from training sentence frames to unseen ones instead
+of memorising them. That is what the whole exercise was aimed at, and it is solid. It says nothing
+about generalising to text we did not write — see `real` above.
 
 ### Against the off-the-shelf baseline
 
@@ -57,51 +86,65 @@ scores **0.000 on RRN** across 61 instances — never once exactly right.
 
 That is the honest shape of this result: **not a better detector, a correctly-bounded one.**
 
-### Where it fails, and why
+### What fixed it, and what did not
 
-English generalises perfectly (1.000 on held-out pools *and* frames). Korean does not (0.686).
-The whole gap is Korean, and within it:
+The first model had learned *the number that follows 주민등록번호* rather than the RRN's shape: 40
+of 61 held-out RRNs came back labelled `PHONE`. Seven configurations were compared, each one change
+from the last, all scored on identical evaluation sets verified by fingerprint. Full write-up:
+[`OPTIMISATION.md`](results/pii-experiments/OPTIMISATION.md).
 
-| Korean type on `gen` | P | R | F1 |
+Two changes were real; the rest were noise:
+
+- **Widening the sentence frames** — 2 per type to 10, including frames with no type cue at all,
+  shared verbatim across RRN, PHONE and CARD so only the value's structure can assign a label.
+  `gen` +0.076, `switched` +0.222.
+- **Negatives** — sentences with digits and no PII, shaped to be confusable (order numbers
+  deliberately RRN-shaped, nothing card-shaped, since a Luhn-valid negative would teach the model
+  to miss real cards). `gen` +0.052, `switched` +0.092.
+
+Counterintuitively, **the widened frames did nothing for RRN** (0.453 → 0.444). Being shown what is
+*not* an identifier is what fixed it — to 1.000 precision at 1.000 recall. And **widening the
+Korean name pools without adding real text made `real` worse than doing nothing at all** (0.5953,
+below the untouched baseline): synthetic diversity needs real text to anchor it.
+
+Where the model still fails, on `real` — the only real-text signal, covering just PER and ORG:
+
+| type on `real` | P | R | F1 |
 | --- | ---: | ---: | ---: |
-| PER | 0.883 | 0.976 | 0.927 |
-| ADDRESS | 0.721 | 0.778 | 0.748 |
-| PHONE | 0.399 | 1.000 | **0.570** |
-| RRN | 0.476 | 0.164 | **0.244** |
-| CARD | 0.750 | 0.118 | **0.203** |
+| PER | 0.784 | 0.830 | 0.806 |
+| ORG | 0.621 | 0.667 | **0.643** |
 
-Checked rather than guessed — running the trained model over the `gen` sentences and asking what
-it predicted where an identifier should be:
-
-```
-RRN  gold occurrences: 61  -> predicted as: {'RRN': 21, 'PHONE': 40}
-CARD gold occurrences: 109 -> predicted as: {'CARD': 66, 'PHONE': 43}
-```
-
-**Remove the cue word and the model falls back to "digit string = PHONE".** It learned *the number
-that follows 주민등록번호*, not the RRN's structure. RRN, PHONE and CARD are generated rather than
-drawn from a pool, so for those types `gen` differs from `dev` by the sentence scaffold alone —
-their scores isolate frame memorisation exactly. Two scaffolds per type is too few. That is a
-**data** finding, and it is the cheapest high-value fix available.
+`ORG` on real prose is now the weakest thing in the model.
 
 One caveat on `real` that belongs next to its number: it is quarantined **by row, not by entity**,
 and a news corpus mentions the same people repeatedly — so it shares **315 entity surfaces** with
-the training rows. Its 0.7142 measures unseen *sentences* about partly-seen *entities*. `gen` is
-the set with the strong claim behind it; `real` is the set with the realistic text.
+the training rows. It measures unseen *sentences* about partly-seen *entities*. `gen` is the set
+with the strong claim behind it; `real` is the set with the realistic text.
+
+And one on `test`: it is untouched by tuning, which is its virtue, but it is **not calibrated to be
+as hard as `gen`** — both of `gen`'s hard-negative carrier nouns are unseen in training while both
+of `test`'s appear in training frames, which is why it reads higher. It was also observed once
+during a smoke test of the scoring path. Both disclosed in
+[`TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md).
 
 ## Run it
 
 ```bash
 uv sync --frozen
 
-# build the data, train, and evaluate all four sets   (~28 min, MPS)
-uv run --frozen python scripts/train_pii.py
+# build the data, train, and evaluate every set       (~45 min, MPS)
+uv run --frozen python scripts/train_pii.py \
+    --train-distractors 3000 --widen-train-names --corpus-repeat 3
+
+# compare training configurations on identical eval sets (refuses if they differ)
+uv run --frozen python scripts/compare_pii_runs.py results/pii-experiments/rescored-*
 
 # the off-the-shelf comparison, head to head          (~12 min, CPU)
 uv run --frozen --group baseline python scripts/baseline_pii.py
 
 # detect and redact — CPU only, no network
-uv run --frozen python scripts/redact.py --text "김철수는 010-2345-6789 로 연락 주세요"
+uv run --frozen python scripts/redact.py --weights models/pii-xlmr-v2 \
+    --text "김철수는 010-2345-6789 로 연락 주세요"
 ```
 
 ```

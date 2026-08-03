@@ -13,14 +13,15 @@ uv run --frozen python scripts/train_pii.py     # builds the data, then trains o
 
 | split | examples | what it is | what a score on it means |
 | --- | ---: | --- | --- |
-| `train` | 20,000 | our generator, training pools, training scaffolds | — |
-| `train_corpus` | 3,651 | KLUE-NER + Few-NERD rows, PER/ORG only | — |
-| `dev` | 600 | our generator, **same** pools and scaffolds as training | **memorisation as much as skill** |
-| `gen` | 800 | our generator, **held-out** pools *and* **held-out** scaffolds | entities were learned, not frames |
+| `train` | 23,000 | our generator (20,000 positives + 3,000 negatives), training pools and frames | — |
+| `train_corpus` | 10,953 | KLUE-NER + Few-NERD rows, PER/ORG only, oversampled ×3 | — |
+| `dev` | 690 | our generator, **same** pools and frames as training | **memorisation as much as skill** |
+| `gen` | 920 | our generator, **held-out** pools *and* **held-out** frames | entities were learned, not frames — but it is also the **development** set |
+| `test` | 920 | a **third** partition of pools and frames, scored once | nothing was tuned against it — read with [its caveats](results/pii-experiments/TEST-SET-DISCLOSURE.md) |
 | `switched` | 600 | EN-KO code-switched sentences, held-out pools | our only code-switching signal — and we wrote it |
 | `real` | 912 | corpus rows quarantined from training, by recorded index | closest available proxy for real text |
 
-Training totals **23,651 examples / 28,297 gold spans**.
+Training totals **33,953 examples / 41,806 gold spans**. Every evaluation set is 15% negatives.
 
 ### Entity balance
 
@@ -28,13 +29,18 @@ Gold spans in training, by language bucket:
 
 | type | en | ko | code-switched | corpus (en+ko) |
 | --- | ---: | ---: | ---: | ---: |
-| PER | 1,535 | 3,026 | 2,304 | 3,951 |
-| ORG | 1,493 | 1,555 | — | 2,813 |
-| ADDRESS | — | 3,140 | — | — |
-| RRN | — | 1,597 | — | — |
-| PHONE | — | 1,581 | — | — |
-| CARD | 1,484 | 1,568 | — | — |
-| EMAIL | 1,488 | — | 762 | — |
+| PER | 1,525 | 3,016 | 2,303 | 11,853 |
+| ORG | 1,580 | 1,577 | — | 8,439 |
+| ADDRESS | — | 3,059 | — | — |
+| RRN | — | 1,573 | — | — |
+| PHONE | — | 1,569 | — | — |
+| CARD | 1,590 | 1,469 | — | — |
+| EMAIL | 1,528 | — | 725 | — |
+
+The corpus column dominates PER and ORG because real rows are **oversampled ×3**. That is not
+incidental: without it, widening the synthetic name pools pushed real-text performance *below* the
+untouched baseline. Synthetic diversity needs real text to anchor it, and the ratio is the knob
+that does the anchoring.
 
 Two asymmetries are deliberate and both are consequences of what public data exists:
 
@@ -306,6 +312,13 @@ constructed from documented rules — which is how every value in this dataset w
 
 **Intended:** training and evaluating a span tagger for the seven types above, on
 sentence-length English, Korean and code-switched text, run on-premises with no external API.
+
+**A limit that the optimisation made explicit.** Widening this dataset raised held-out scores on
+*our own generator* by a large, real margin (`gen` +0.159, `switched` +0.196, both many times the
+measured run-to-run spread) and moved real-text performance by +0.021, which is exactly the noise
+floor. Improving a synthetic generator mostly buys performance on that synthetic generator. Anyone
+reading the headline numbers should weight `real` — the only set here drawn from text we did not
+write — far more heavily than its two-type coverage might suggest.
 
 **Not fit for:** production redaction without further evaluation on real data. The precision/recall
 balance here optimises F1; a redaction tool protecting real people should sit further toward

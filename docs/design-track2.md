@@ -120,73 +120,67 @@ only one of the two numbers would hide it.
 
 ## Results
 
-`xlm-roberta-base`, seed 0, 23,651 examples × 3 epochs, 27.2 minutes on MPS, evaluated on CPU.
+`xlm-roberta-base`, seed 0, 33,953 examples × 3 epochs, 43.3 minutes on MPS, evaluated on CPU.
+Peak MPS allocation 13.3 GB, peak process RSS 8.0 GB.
 
 | set | micro-F1 | macro-F1 | P | R | gold spans |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `dev` *(optimistic)* | **1.0000** | 1.0000 | 1.000 | 1.000 | 648 |
-| `gen` | **0.7947** | 0.7219 | 0.796 | 0.794 | 863 |
-| `switched` | **0.7918** | 0.8588 | 0.869 | 0.728 | 1200 |
-| `real` | **0.7142** | 0.7073 | 0.739 | 0.691 | 1701 |
+| `dev` *(optimistic)* | **1.0000** | 1.0000 | 1.000 | 1.000 | 642 |
+| `gen` | **0.9711** | 0.9818 | 0.963 | 0.979 | 874 |
+| `test` *(scored once)* | **0.9804** | 0.9875 | 0.980 | 0.980 | 866 |
+| `switched` | **0.9161** | 0.9461 | 0.896 | 0.938 | 1200 |
+| `real` | **0.7356** | 0.7247 | 0.713 | 0.760 | 1701 |
 
-### The dev-to-gen gap is 0.21, and it is the most useful number here
+Per entity type on `gen`: PHONE, EMAIL, ADDRESS, CARD and ORG all **1.000**; RRN 0.948; PER 0.924.
+Per bucket: English 1.000, Korean 0.965, code-switched 0.946.
 
-`dev` scored **1.0000 — perfect, on every single entity type.** That is the pipeline proof's
-warning reproduced at full scale: with shared pools and shared scaffolds, the model reproduces the
-training distribution exactly. Anyone quoting that number as model quality would be wrong, and it
-is reported precisely so that nobody can.
+### What changed, and what that is worth
 
-`gen` changes two things and only two things: held-out entity pools and held-out sentence
-scaffolds. It scores **0.7947**. The 0.21 difference is a measurement of how much of the perfect
-score was memorisation.
+| set | first model | this one | change | outside the noise floor? |
+| --- | ---: | ---: | ---: | --- |
+| `gen` | 0.8126 | **0.9711** | +0.159 | **yes**, ~9× |
+| `switched` | 0.7202 | **0.9161** | +0.196 | **yes**, ~5× |
+| `real` | 0.7142 | **0.7356** | +0.021 | **no** — exactly at it |
 
-### Where the loss actually is
+The first model's `gen` and `switched` are its **re-scored** values on the current evaluation sets,
+not its originally reported 0.7947 and 0.7918. The evaluation changed when negatives were added, and
+quoting across that change would repeat a mistake this project already made once. `real` needs no
+adjustment: identical corpus limit, identical quarantine, identical 1,701 gold spans.
 
-| bucket | `dev` | `gen` |
-| --- | ---: | ---: |
-| English | 1.000 | **1.000** |
-| Korean | 1.000 | **0.686** |
-| code-switched | 1.000 | 0.793 |
+**So: a large, genuine gain on our own generator, and nothing demonstrable on real prose.** That is
+the same finding the dev-to-gen gap made, one level up — improving a synthetic generator mostly buys
+performance on that generator.
 
-**English generalises perfectly and Korean does not.** Every English type — PER, EMAIL, CARD, ORG —
-scores 1.000 on held-out pools and held-out frames. The entire gap is Korean.
+### The dev-to-gen gap: 0.2053 → 0.0289
 
-Per Korean type on `gen`:
+This is the honest win. `dev` still scores a perfect 1.000 on every type, because it shares pools
+and scaffolds with training and always will. What changed is that `gen` — held-out pools *and*
+held-out frames — now sits 0.029 behind it rather than 0.205.
 
-| type | P | R | F1 | support |
-| --- | ---: | ---: | ---: | ---: |
-| PER | 0.883 | 0.976 | 0.927 | 124 |
-| ORG | 0.750 | 0.750 | 0.750 | 60 |
-| ADDRESS | 0.721 | 0.778 | 0.748 | 126 |
-| PHONE | 0.399 | 1.000 | **0.570** | 55 |
-| RRN | 0.476 | 0.164 | **0.244** | 61 |
-| CARD | 0.750 | 0.118 | **0.203** | 51 |
+The model generalises from training sentence frames to unseen ones instead of memorising them.
+It says nothing about generalising to text we did not write; `real` is the number for that, and it
+did not move.
 
-### The diagnosis: it learned the cue word, not the identifier
+### What the first model was doing wrong
 
-RRN, PHONE and CARD are **generated, not drawn from a pool** — there is no RRN pool to hold out.
-So for those three types `gen` differs from `dev` by *the sentence scaffold alone*. Their scores
-isolate scaffold memorisation exactly, and RRN falling from 1.000 to 0.244 is therefore a pure
-measurement of frame dependence.
-
-Look at the error shapes: RRN and CARD have collapsed **recall** with intact precision, while PHONE
-has perfect recall and collapsed **precision**. That pattern is a single mechanism, and it was
-checked rather than inferred — running the trained model over the `gen` sentences and asking what
-it predicted where an RRN or a card should be:
+Its `gen` Korean identifiers collapsed — RRN 0.244, CARD 0.203, PHONE 0.570 — and the error shapes
+disagreed: RRN and CARD lost **recall** with intact precision, PHONE had perfect recall and lost
+**precision**. One mechanism explained all three, and it was checked rather than inferred by running
+the model over the `gen` sentences:
 
 ```
 RRN  gold occurrences: 61  -> predicted as: {'RRN': 21, 'PHONE': 40}
 CARD gold occurrences: 109 -> predicted as: {'CARD': 66, 'PHONE': 43}
 ```
 
-**Remove the cue word and the model falls back to "digit string = PHONE"**, the most frequent
-digit-bearing Korean type in training. It learned *the number that follows 주민등록번호*, not the
-RRN's `YYMMDD-Nxxxxxx` structure — and never learned the Luhn/16-digit shape of a card at all.
+**Remove the cue word and it fell back to "digit string = PHONE"**, the most frequent digit-bearing
+Korean type in training. It had learned *the number that follows 주민등록번호*, not the RRN's
+`YYMMDD-Nxxxxxx` structure, and had never learned a card's shape at all.
 
-That is a **data** finding, not a model one. Two scaffolds per type is too few: the lexical cue is
-perfectly predictive within the training frames, so there is no gradient pressure to learn the
-identifier's internal structure. Widening the scaffold inventory is the highest-value fix
-available, and it is cheap — the generator already supports it.
+RRN, PHONE and CARD are generated rather than drawn from a pool, so for those three types `gen`
+differed from `dev` by *the sentence scaffold alone* — their scores isolated frame memorisation
+exactly. That made it a data finding rather than a model one, and it is what the optimisation below
+set out to fix.
 
 ### `real`: 0.7142, and what it is not
 
