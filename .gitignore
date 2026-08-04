@@ -16,6 +16,8 @@ venv/
 # Secrets / local env
 .env
 .env.*
+# ...but the placeholder template is safe and belongs in the repo
+!.env.example
 
 # Editor
 .vscode/
