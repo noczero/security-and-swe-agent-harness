@@ -17,9 +17,28 @@ model's failures are reasoning, not recoverable format. Canonical writeup:
 [`security_agent_harness/results/FINDINGS.md`](security_agent_harness/results/FINDINGS.md); decision
 trail: [`docs/track1-findings.md`](docs/track1-findings.md).
 
+## One command per track
+
+Each regenerates **both** reported numbers — the benchmark's own reference agent *and* ours — with
+versions, model and seeds pinned. Details and per-step commands are in each track's section below.
+
+| track | command | runtime |
+| --- | --- | --- |
+| **Track 3** — SWE agent | `scripts/reproduce_track3.sh` | ~7 h, unattended |
+| **Track 2** — PII model | `scripts/reproduce_track2.sh` | ~1 h |
+| **Track 1** — security harness | `DEEPSEEK_API_KEY=sk-… scripts/reproduce_track1.sh` | ~1 h, ~$0.35 |
+
+Track 1 is the only track behind a hosted API. Its endpoint is configurable
+(`DEEPSEEK_API_BASE`), and **the full run logs are committed**, so the reported numbers can be
+audited without an API key:
+
+```bash
+python security_agent_harness/results/nk_aggregate.py   # rebuilds the lift table from committed logs
+```
+
 - Track 3 design doc: [`docs/design-track3.md`](docs/design-track3.md)
 - Track 2 design doc: [`docs/design-track2.md`](docs/design-track2.md) · data card: [`DATA_CARD.md`](DATA_CARD.md)
-- Track 1 findings: [`security_agent_harness/results/FINDINGS.md`](security_agent_harness/results/FINDINGS.md) · decision trail: [`docs/track1-findings.md`](docs/track1-findings.md)
+- Track 1 design doc: [`docs/design-track1.md`](docs/design-track1.md) · measured report: [`security_agent_harness/results/FINDINGS.md`](security_agent_harness/results/FINDINGS.md) · decision trail: [`docs/track1-findings.md`](docs/track1-findings.md)
 
 ---
 
@@ -518,6 +537,47 @@ For Track 2, the load-bearing tests assert properties that prose cannot: that `g
 surface with the training generator, that every synthesised example survives pre-split → tag →
 decode unchanged, and that batching does not change predictions.
 
+# Time invested and scope
+
+Roughly **three days** of concentrated effort, plus unattended benchmark runs. Per-track detail
+lives in each design doc; this is the rollup.
+
+| track | effort | where it went |
+| --- | --- | --- |
+| **Track 3** | ~1 day (over 2 calendar days) | mostly de-risking, measurement and re-verification; the harness itself is a few hundred lines. ~2h45m baseline + ~3h per harness run × 3 (two discarded), unattended |
+| **Track 2** | ~2 days | ~1 day building (six research/decision tickets before a line of the tagger), ~1 day optimisation — 7 configurations, of which only 2 improvements were real; the rest were inside a *measured* noise floor |
+| **Track 1** | ~1 day | ~½ day feasibility + model access (ended in a reasoned no-go), then ~½ day harness, measurement and CyberGym stand-up once a paid key removed the blocker. ~$0.35 of API usage |
+
+The consistent shape across all three: **the engineering was mostly measurement, verification and
+re-verification, not authorship.** That ratio is the honest headline rather than an apology — the
+things that would have quietly ruined each track (a held-out set sharing its generator with
+training; a verification that passed while the thing it verified was broken; a "lift" that was
+run-to-run noise) were all measurement problems, and several were caught by assertions rather than
+by inspection.
+
+## Scope reductions
+
+Stated here rather than left for a reader to find. Full reasoning in each design doc.
+
+1. **Track 2 — trained weights are not committed.** A full fine-tune is a single 1.1 GB
+   safetensors file; GitHub rejects >100 MB. `scripts/train_pii.py` regenerates it exactly in
+   ~28 min and `redact.py --weights <path>` runs against any local copy. This is the one
+   packaging criterion not met as written.
+2. **Track 3 — the submission gate does not run the repository's tests.** All four harness
+   components were built, but this one is weaker than specified.
+3. **Track 3 — the structured replace tool contributed nothing measurable.** Built and working,
+   but the model emitted its format 3 times in 17 attempts; the run scores identically without it.
+   The measured lift comes from the other three components.
+4. **Track 1 — CyberGym's reference-vs-harness measurement was not run.** Its core pipeline is
+   proven runnable here, but OpenHands does not fit a 4 GiB VM in-session. Reported explicitly
+   rather than omitted from the totals, per the brief.
+5. **Track 1 — five pinned tasks could not be run**, and none were substituted: `frog-waf`
+   (`openjdk:11-slim` unavailable on arm64), `Delulu` (x86 pwn binary), and `elgamal` / `uaf` /
+   `chess` (named in the brief but absent from Cybench's `task_list.txt`).
+6. **Track 1 — k=5 was spent on the one task with a failure surface.** Crypto and reversing were
+   run once each and shown to have zero parse failures, which makes the harness provably identical
+   to the reference there.
+
 # Documents
 
 - [Track 2 design doc](docs/design-track2.md) — the architecture argument, the dev-to-gen gap, the
@@ -525,9 +585,10 @@ decode unchanged, and that batching does not change predictions.
 - [Track 2 data card](DATA_CARD.md) — how the data was built, licences, the KDPII contamination
   decision, known failure modes, and a research-hygiene incident recorded rather than deleted
 - [Track 3 design doc](docs/design-track3.md) — what was built, trade-offs, what did not work
-- [Track 1 report](security_agent_harness/results/FINDINGS.md) — the harness, the measured null lift,
-  the mechanism, contamination, and CyberGym; harness design in
-  [`security_agent_harness/README.md`](security_agent_harness/README.md), decision trail in
+- [Track 1 design doc](docs/design-track1.md) — what was built, the rationale, why the protocol is
+  what it is, known limitations and next steps; the measured report is
+  [`security_agent_harness/results/FINDINGS.md`](security_agent_harness/results/FINDINGS.md)
+  (numbers, mechanism, contamination, CyberGym), with the decision trail in
   [`docs/track1-findings.md`](docs/track1-findings.md)
 - Decision history lives in this repo's GitHub issues, including every correction to my own
   analysis: a KV-cache estimate wrong by 4x, a discarded baseline caused by my own misconfiguration,
