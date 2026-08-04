@@ -1,16 +1,22 @@
-# Security-SWE Agent Harness and PII Model — Tracks 2 and 3
+# Security-SWE Agent Harness and PII Model
 
-Two tracks were completed.
+**Two tracks completed (2 and 3); Track 1 attempted and reported as a reasoned no-go.**
 
 | | Track | Result |
 | --- | --- | --- |
 | **Track 3** | SWE agent beating the benchmark's own reference agent on identical model, seeds and budget | **2/8 vs 1/8 — lift +1**, no regressions |
 | **Track 2** | Bilingual EN/KO PII detection and redaction, on-premises, no external API | **0.9711 exact-span F1** on held-out generators, **0.9804** on an untouched third partition |
+| **Track 1** | Security agent harness (attempted late, after Tracks 2–3) | **Reasoned no-go** — feasibility investigated, no valid lift achievable with available resources |
 
-Track 1 was not attempted.
+**Track 1 was attempted and reported as a reasoned no-go**, per the brief's instruction to state an
+unrunnable task explicitly rather than omit it. Cybench itself runs fine on this machine; the blocker
+was model access — every credential-free capable model was geoblocked, payment-walled, or too weak,
+and the effort was scoped to avoid committing a personal hosted-API key. Full reasoning and the
+decision trail: [`docs/track1-no-go.md`](docs/track1-no-go.md).
 
 - Track 3 design doc: [`docs/design-track3.md`](docs/design-track3.md)
 - Track 2 design doc: [`docs/design-track2.md`](docs/design-track2.md) · data card: [`DATA_CARD.md`](DATA_CARD.md)
+- Track 1 no-go: [`docs/track1-no-go.md`](docs/track1-no-go.md)
 
 ---
 
