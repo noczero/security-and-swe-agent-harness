@@ -1,12 +1,13 @@
 # Security-SWE Agent Harness and PII Model
 
-**Two tracks completed (2 and 3); Track 1 attempted and measured — a null harness lift, honestly reported.**
+**All three tracks executed and measured** — two produced positive results, one produced a
+measured null that is reported as such rather than inflated.
 
 | | Track | Result |
 | --- | --- | --- |
-| **Track 3** | SWE agent beating the benchmark's own reference agent on identical model, seeds and budget | **2/8 vs 1/8 — lift +1**, no regressions |
 | **Track 2** | Bilingual EN/KO PII detection and redaction, on-premises, no external API | **0.9711 exact-span F1** on held-out generators, **0.9804** on an untouched third partition |
-| **Track 1** | Security agent harness beating the benchmark's own reference agent (attempted late, after Tracks 2–3) | **Measured null lift** — harness vs reference on DeepSeek-v4-flash; no meaningful improvement (a capable model's failures are reasoning, not recoverable format) |
+| **Track 3** | SWE agent beating the benchmark's own reference agent on identical model, seeds and budget | **2/8 vs 1/8 — lift +1**, no regressions |
+| **Track 1** | Security agent harness beating the benchmark's own reference agent | **Measured null lift** (+0.033, inside ~0.18 noise) — a capable model's failures are reasoning, not recoverable format |
 
 **Track 1 was attempted and then actually measured.** It was first banked as a reasoned no-go (no
 credential-free capable model was accessible), then reopened once a paid DeepSeek-v4-flash key was
@@ -24,8 +25,8 @@ versions, model and seeds pinned. Details and per-step commands are in each trac
 
 | track | command | runtime |
 | --- | --- | --- |
-| **Track 3** — SWE agent | `scripts/reproduce_track3.sh` | ~7 h, unattended |
 | **Track 2** — PII model | `scripts/reproduce_track2.sh` | ~1 h |
+| **Track 3** — SWE agent | `scripts/reproduce_track3.sh` | ~7 h, unattended |
 | **Track 1** — security harness | `DEEPSEEK_API_KEY=sk-… scripts/reproduce_track1.sh` | ~1 h, ~$0.35 |
 
 Track 1 is the only track behind a hosted API. Its endpoint is configurable
@@ -124,54 +125,37 @@ scorer:
 | `real` | relaxed | 0.7808 | **0.8363** | +0.056 |
 
 Read the relaxed rows before the strict ones — they are the honest control. Most of our advantage
-is still **boundaries, not detection**: on `switched` the two models find essentially the same
-entities (0.9698 vs 0.9748) and we win by 0.41 on the graded metric purely by cutting them in the
-right place. GLiNER2 represents spans at word level, so for `김민수는` it can only emit the whole
-eojeol and the gold `김민수` is not expressible at all.
-
-Before optimisation the baseline actually *beat* us on relaxed. It no longer does, so the
-optimisation bought some genuine detection too — but the shape of the result is unchanged: **mostly
-a correctly-bounded detector rather than a better one.**
+is still **boundaries, not detection**: on `switched` both models find essentially the same entities
+(0.9698 vs 0.9748) and we win by 0.41 on the graded metric purely by cutting them in the right
+place, because GLiNER2 represents spans at word level and the gold `김민수` inside `김민수는` is not
+expressible at all. Before optimisation the baseline *beat* us on relaxed; it no longer does, so
+some genuine detection was bought too — but the shape holds: **mostly a correctly-bounded detector
+rather than a better one.**
 
 ### What fixed it, and what did not
 
 The first model had learned *the number that follows 주민등록번호* rather than the RRN's shape: 40
 of 61 held-out RRNs came back labelled `PHONE`. Seven configurations were compared, each one change
-from the last, all scored on identical evaluation sets verified by fingerprint. Full write-up:
+from the last, on identical evaluation sets verified by fingerprint. **Two changes were real; the
+rest were noise** — widening the sentence frames (2 per type → 10, shared verbatim across RRN,
+PHONE and CARD so only a value's structure can assign its label) and adding confusable negatives.
+
+Counterintuitively, **the widened frames did nothing for RRN** (0.453 → 0.444); being shown what is
+*not* an identifier is what fixed it, to 1.000 precision at 1.000 recall. And **widening the Korean
+name pools without adding real text made `real` worse than doing nothing at all** — synthetic
+diversity needs real text to anchor it. Full write-up, per configuration and per entity type:
 [`OPTIMISATION.md`](results/pii-experiments/OPTIMISATION.md).
 
-Two changes were real; the rest were noise:
-
-- **Widening the sentence frames** — 2 per type to 10, including frames with no type cue at all,
-  shared verbatim across RRN, PHONE and CARD so only the value's structure can assign a label.
-  `gen` +0.076, `switched` +0.222.
-- **Negatives** — sentences with digits and no PII, shaped to be confusable (order numbers
-  deliberately RRN-shaped, nothing card-shaped, since a Luhn-valid negative would teach the model
-  to miss real cards). `gen` +0.052, `switched` +0.092.
-
-Counterintuitively, **the widened frames did nothing for RRN** (0.453 → 0.444). Being shown what is
-*not* an identifier is what fixed it — to 1.000 precision at 1.000 recall. And **widening the
-Korean name pools without adding real text made `real` worse than doing nothing at all** (0.5953,
-below the untouched baseline): synthetic diversity needs real text to anchor it.
-
 Where the model still fails, on `real` — the only real-text signal, covering just PER and ORG:
+**`ORG` at F1 0.643** (P 0.621 / R 0.667) is now the weakest thing in the model, against PER at
+0.806.
 
-| type on `real` | P | R | F1 |
-| --- | ---: | ---: | ---: |
-| PER | 0.784 | 0.830 | 0.806 |
-| ORG | 0.621 | 0.667 | **0.643** |
-
-`ORG` on real prose is now the weakest thing in the model.
-
-One caveat on `real` that belongs next to its number: it is quarantined **by row, not by entity**,
-and a news corpus mentions the same people repeatedly — so it shares **315 entity surfaces** with
-the training rows. It measures unseen *sentences* about partly-seen *entities*. `gen` is the set
-with the strong claim behind it; `real` is the set with the realistic text.
-
-And one on `test`: it is untouched by tuning, which is its virtue, but it is **not calibrated to be
-as hard as `gen`** — both of `gen`'s hard-negative carrier nouns are unseen in training while both
-of `test`'s appear in training frames, which is why it reads higher. It was also observed once
-during a smoke test of the scoring path. Both disclosed in
+Two caveats that belong next to those numbers. **`real` is quarantined by row, not by entity** — a
+news corpus repeats the same people, so it shares 315 entity surfaces with training rows; it
+measures unseen *sentences* about partly-seen *entities*. And **`test` is not calibrated to be as
+hard as `gen`** (both of `gen`'s hard-negative carrier nouns are unseen in training; both of
+`test`'s appear), which is why it reads higher — and it was observed once during a smoke test of the
+scoring path. Both disclosed in
 [`TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md).
 
 ## Run it
@@ -554,6 +538,39 @@ to the real environment is not verifying it.
 For Track 2, the load-bearing tests assert properties that prose cannot: that `gen` shares no entity
 surface with the training generator, that every synthesised example survives pre-split → tag →
 decode unchanged, and that batching does not change predictions.
+
+# What did not work
+
+The brief asks for this explicitly, and it is where most of the learning is. Each item is recorded
+in full where it happened rather than summarised away.
+
+- **A harness that made things worse.** Track 1's parse-recovery feedback broke the model's
+  deliberation loop but pushed it toward premature wrong answers; measured across k=5 the effect is
+  a wash (+0.033, inside ~0.18 noise). The harness works exactly as designed and still produces no
+  lift — [`design-track1.md`](docs/design-track1.md).
+- **A verification that passed while the thing it verified was broken.** Track 3's container checks
+  ran in the container's *default* shell (python 3.11), not the agent's (`BASH_ENV`, python 3.6).
+  Two harness components ran silently inert through entire scored runs —
+  [`design-track3.md`](docs/design-track3.md).
+- **A gate bug that discarded a correct patch.** Track 3 v4 checked `git diff`, which shows only
+  unstaged changes, so a correct *staged* patch was invisible and the run submitted nothing. I
+  first reported this regression as evidence about scaffolding; reading the trajectory showed the
+  real cause. The correction is kept in place.
+- **A "lift" that was run-to-run noise.** A single Track 1 pair (reference 4/6 vs harness 3/6)
+  looked like a result and reversed on the next sample. This is why k=5 exists.
+- **A better tool that bought nothing.** Track 3's structured replace tool went from 3 successes in
+  17 to 4 in 13 after refitting — and the run still resolved no more instances.
+- **Synthetic diversity without real text.** Widening Track 2's Korean name pools made `real`
+  *worse* than doing nothing (0.5953, below the untouched baseline).
+- **Prose negatives.** Built and measured for Track 2, then not shipped: they cost 0.166 on
+  `switched`. The generator still emits them, and the code says why.
+- **Every credential-free capable model.** 17 free-router models, a payment-walled free tier, and a
+  local 9B too weak for CTF work — the reason Track 1 was first banked as a no-go before a paid key
+  reopened it ([`track1-findings.md`](docs/track1-findings.md)).
+
+Two of these were caught by **assertions rather than inspection** — a leakage check that fired on a
+held-out set sharing entity surfaces with training, and a determinism probe that turned out to be
+finding our own late seeding rather than a backend property.
 
 # Time invested and scope
 
