@@ -61,6 +61,24 @@ serves on **CPU** at **15.6 ms/sentence**, and makes **no network calls** at inf
 **The headline number is 0.9711, not 1.0000.** `dev` scored a perfect F1 on every single entity
 type, and it is reported precisely so that nobody can quote it as model quality.
 
+### Separately for English and Korean
+
+The brief asks for the two languages reported separately rather than blended, and the split is the
+more informative view — **Korean is the harder language, and real text is far harder than either**:
+
+| bucket | `gen` | `test` | `switched` | `real` |
+| --- | ---: | ---: | ---: | ---: |
+| **English** | **1.000** (235) | 1.000 (244) | — | **0.767** (811) |
+| **Korean** | **0.965** (491) | 0.969 (490) | — | **0.707** (890) |
+| code-switched | 0.946 (148) | 0.985 (132) | 0.916 (1200) | — |
+
+Support (gold spans) in brackets. Korean carries most of the load — it is the majority of the
+held-out spans and the source of essentially all the residual error on our generator, because its
+spans must stop before an attached particle. **Precision and recall for every entity type
+individually, per language**, are in
+[`results/pii-v2/REPORT.md`](results/pii-v2/REPORT.md) — reported per type rather than averaged, as
+the brief asks; the per-type failure that matters is `ORG` on real prose (P 0.621 / R 0.667).
+
 ### What the optimisation actually bought
 
 Against the first shipped model, comparing like with like:
