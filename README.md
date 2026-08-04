@@ -37,6 +37,14 @@ audited without an API key:
 python security_agent_harness/results/nk_aggregate.py   # rebuilds the lift table from committed logs
 ```
 
+**Track 2's artifact** — the trained weights — is published at
+🤗 [`noczero/pii-xlmr-bilingual`](https://huggingface.co/noczero/pii-xlmr-bilingual), with one
+command to run it on new text (fetches the weights on first use):
+
+```bash
+scripts/redact_text.sh --text "김철수는 010-2345-6789 로 연락 주세요"
+```
+
 - Track 3 design doc: [`docs/design-track3.md`](docs/design-track3.md)
 - Track 2 design doc: [`docs/design-track2.md`](docs/design-track2.md) · data card: [`DATA_CARD.md`](DATA_CARD.md)
 - Track 1 design doc: [`docs/design-track1.md`](docs/design-track1.md) · measured report: [`security_agent_harness/results/FINDINGS.md`](security_agent_harness/results/FINDINGS.md) · decision trail: [`docs/track1-findings.md`](docs/track1-findings.md)
@@ -201,10 +209,20 @@ Korean particles attach with no space, which is the whole difficulty of the task
 `20260803-1147` is an order number shaped exactly like an RRN; the model leaves it alone, which it
 did not do before negatives were added to training.
 
-**The trained weights are not committed** — a full fine-tune is a single 1.1 GB safetensors file
-and GitHub rejects anything over 100 MB. The training command regenerates it exactly, and
-`redact.py --weights <path>` runs against any local copy. This is the one packaging criterion not
-met as written; see the design doc's scope section.
+**The trained weights are published, not committed** — a full fine-tune is a single 1.1 GB
+safetensors file and GitHub rejects anything over 100 MB, so the artifact lives on the Hub:
+
+### 🤗 [`noczero/pii-xlmr-bilingual`](https://huggingface.co/noczero/pii-xlmr-bilingual)
+
+```bash
+scripts/redact_text.sh --text "김철수는 010-2345-6789 로 연락 주세요"
+```
+
+That is the single command for running the model on new text. It fetches the published weights once
+(~1 GB) if they are not already on disk, then runs inference. The download is deliberately kept
+*out* of `redact.py`, which sets `HF_HUB_OFFLINE` before importing transformers — so **inference
+still provably makes no network call**. `WEIGHTS=<dir>` runs a locally trained copy instead, and
+`scripts/train_pii.py` regenerates the weights exactly in ~28 minutes.
 
 ## What is pinned, and what was verified
 
@@ -594,10 +612,11 @@ by inspection.
 
 Stated here rather than left for a reader to find. Full reasoning in each design doc.
 
-1. **Track 2 — trained weights are not committed.** A full fine-tune is a single 1.1 GB
-   safetensors file; GitHub rejects >100 MB. `scripts/train_pii.py` regenerates it exactly in
-   ~28 min and `redact.py --weights <path>` runs against any local copy. This is the one
-   packaging criterion not met as written.
+1. **Track 2 — trained weights are published to the Hub, not committed to git.** A full fine-tune
+   is a single 1.1 GB safetensors file; GitHub rejects >100 MB. The artifact is published at
+   [`noczero/pii-xlmr-bilingual`](https://huggingface.co/noczero/pii-xlmr-bilingual) and
+   `scripts/redact_text.sh` runs it on new text in one command; `scripts/train_pii.py` regenerates
+   it exactly in ~28 min.
 2. **Track 3 — the submission gate does not run the repository's tests.** All four harness
    components were built, but this one is weaker than specified.
 3. **Track 3 — the structured replace tool contributed nothing measurable.** Built and working,

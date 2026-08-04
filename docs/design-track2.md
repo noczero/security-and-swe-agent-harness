@@ -494,11 +494,17 @@ aborted at the leakage check, one invalidated by an evaluation-set change mid-qu
 
 Stated here rather than left for a reader to find.
 
-1. **The trained weights are not committed.** A full fine-tune is a single 1.1 GB safetensors
-   file and GitHub rejects anything over 100 MB, so shipping it needs Git LFS and a paid data
-   pack at this size. `scripts/train_pii.py` regenerates it exactly in ~28 minutes and
-   `scripts/redact.py --weights <path>` runs against any local copy. This is the one acceptance
-   criterion in the packaging ticket that is not met as written.
+1. **The trained weights are published to the Hub rather than committed to git.** A full
+   fine-tune is a single 1.1 GB safetensors file and GitHub rejects anything over 100 MB, so
+   shipping it in-repo would need Git LFS and a paid data pack at this size. The artifact is
+   instead published at
+   [`noczero/pii-xlmr-bilingual`](https://huggingface.co/noczero/pii-xlmr-bilingual), and
+   `scripts/redact_text.sh --text "…"` is the single command for running it on new text — it
+   fetches the weights once, then calls `scripts/redact.py`, which still sets `HF_HUB_OFFLINE`
+   before importing transformers so inference itself makes no network call. `scripts/train_pii.py`
+   regenerates the weights exactly in ~28 minutes for anyone who would rather not trust a
+   download. *This item previously read "the trained weights are not committed … the one
+   acceptance criterion not met as written"; it is corrected in place rather than deleted.*
 2. **No threshold sweep, and the operating point is balanced F1.** As argued above, a production
    redaction tool should sit further toward recall. Reporting against the graded metric was chosen
    deliberately, but it means the shipped precision/recall balance is not the one this tool should
