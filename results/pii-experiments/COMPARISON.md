@@ -1,6 +1,6 @@
 # Configuration comparison
 
-Every run below was scored on **identical** evaluation sets — verified by fingerprint, not assumed:
+We scored each run below on **identical** evaluation sets. A fingerprint verifies this. We do not assume it:
 
 | set | examples | sha256 |
 | --- | ---: | --- |
@@ -8,7 +8,7 @@ Every run below was scored on **identical** evaluation sets — verified by fing
 | `switched` | 400 | `10e715cf17677f2a` |
 | `real` | 452 | `aae04dcf5185bf4f` |
 
-`dev` is excluded: it is built from whichever scaffolds each run trained on, so it is a different set per configuration — meaningful within a run, misleading across them.
+We exclude `dev`. It is built from the scaffolds that each run trained on, so it is a different set for each configuration. It has a meaning inside one run, but a comparison across runs is misleading.
 
 ## Micro-F1
 
@@ -30,7 +30,7 @@ Every run below was scored on **identical** evaluation sets — verified by fing
 | CARD | 0.975 | 0.985 | 0.996 | 1.000 | 1.000 | 0.975 | 1.000 |
 | ORG | 0.811 | 0.984 | 0.882 | 0.859 | 0.965 | 0.939 | 1.000 |
 
-### `gen` — precision and recall, where they disagree
+### `gen` — precision and recall, where they are different
 
 | entity | `A-shipped-2-frames-rescored` P / R | `B-widened-6-frames-rescored` P / R | `C-widened-plus-negatives-rescored` P / R | `D-plus-wider-names` P / R | `E-plus-corpus-x3` P / R | `F-plus-prose-negatives` P / R | `G-corpus-x6` P / R |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -45,7 +45,7 @@ Every run below was scored on **identical** evaluation sets — verified by fing
 | EMAIL | 1.000 | 1.000 | 1.000 | 1.000 | 0.991 | 0.980 | 1.000 |
 | ORG | 0.000 | — | — | — | — | — | — |
 
-### `switched` — precision and recall, where they disagree
+### `switched` — precision and recall, where they are different
 
 | entity | `A-shipped-2-frames-rescored` P / R | `B-widened-6-frames-rescored` P / R | `C-widened-plus-negatives-rescored` P / R | `D-plus-wider-names` P / R | `E-plus-corpus-x3` P / R | `F-plus-prose-negatives` P / R | `G-corpus-x6` P / R |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -59,7 +59,7 @@ Every run below was scored on **identical** evaluation sets — verified by fing
 | ADDRESS | — | — | — | — | — | 0.000 | — |
 | ORG | 0.562 | 0.573 | 0.525 | 0.469 | 0.554 | 0.587 | 0.603 |
 
-### `real` — precision and recall, where they disagree
+### `real` — precision and recall, where they are different
 
 | entity | `A-shipped-2-frames-rescored` P / R | `B-widened-6-frames-rescored` P / R | `C-widened-plus-negatives-rescored` P / R | `D-plus-wider-names` P / R | `E-plus-corpus-x3` P / R | `F-plus-prose-negatives` P / R | `G-corpus-x6` P / R |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

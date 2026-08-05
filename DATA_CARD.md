@@ -1,7 +1,7 @@
 # Data card — bilingual (EN/KO) PII detection
 
-The dataset behind Track 2. Everything here is reproducible from one command; nothing was
-harvested from a live site.
+This is the dataset behind Track 2. One command makes all of it again. We harvested nothing from a
+live site.
 
 ```bash
 uv run --frozen python scripts/train_pii.py     # builds the data, then trains on it
@@ -13,19 +13,20 @@ uv run --frozen python scripts/train_pii.py     # builds the data, then trains o
 
 | split | examples | what it is | what a score on it means |
 | --- | ---: | --- | --- |
-| `train` | 23,000 | our generator (20,000 positives + 3,000 negatives), training pools and frames | — |
-| `train_corpus` | 10,953 | KLUE-NER + Few-NERD rows, PER/ORG only, oversampled ×3 | — |
-| `dev` | 690 | our generator, **same** pools and frames as training | **memorisation as much as skill** |
-| `gen` | 920 | our generator, **held-out** pools *and* **held-out** frames | entities were learned, not frames — but it is also the **development** set |
-| `test` | 920 | a **third** partition of pools and frames, scored once | nothing was tuned against it — read with [its caveats](results/pii-experiments/TEST-SET-DISCLOSURE.md) |
-| `switched` | 600 | EN-KO code-switched sentences, held-out pools | our only code-switching signal — and we wrote it |
-| `real` | 912 | corpus rows quarantined from training, by recorded index | closest available proxy for real text |
+| `train` | 23,000 | our generator (20,000 positives and 3,000 negatives), with the training pools and frames | — |
+| `train_corpus` | 10,953 | KLUE-NER and Few-NERD rows, PER and ORG only, at 3 times the sample rate | — |
+| `dev` | 690 | our generator, with the **same** pools and frames as training | **memorisation as much as skill** |
+| `gen` | 920 | our generator, with **held-out** pools *and* **held-out** frames | the model learned the entities, and not the frames. But this is also the **development** set |
+| `test` | 920 | a **third** partition of the pools and frames, scored one time | we tuned nothing against it. Read it with [its warnings](results/pii-experiments/TEST-SET-DISCLOSURE.md) |
+| `switched` | 600 | EN-KO code-switched sentences, with held-out pools | our only signal about code-switching. And we wrote it |
+| `real` | 912 | corpus rows that we kept out of training, by a recorded index | the best available substitute for real text |
 
-Training totals **33,953 examples / 41,806 gold spans**. Every evaluation set is 15% negatives.
+The training totals are **33,953 examples and 41,806 gold spans**. Each evaluation set is 15%
+negatives.
 
 ### Entity balance
 
-Gold spans in training, by language bucket:
+These are the gold spans in training, for each language bucket:
 
 | type | en | ko | code-switched | corpus (en+ko) |
 | --- | ---: | ---: | ---: | ---: |
@@ -37,23 +38,23 @@ Gold spans in training, by language bucket:
 | CARD | 1,590 | 1,469 | — | — |
 | EMAIL | 1,528 | — | 725 | — |
 
-The corpus column dominates PER and ORG because real rows are **oversampled ×3**. That is not
-incidental: without it, widening the synthetic name pools pushed real-text performance *below* the
-untouched baseline. Synthetic diversity needs real text to anchor it, and the ratio is the knob
-that does the anchoring.
+The corpus column is the largest for PER and ORG, because we sample the real rows at **3 times** the
+rate. This is deliberate. Without it, larger synthetic name pools pushed the real-text performance
+*below* the baseline that we did not change. Synthetic variety needs real text to hold it, and this
+ratio is the control that does that.
 
-Two asymmetries are deliberate and both are consequences of what public data exists:
+Two asymmetries are deliberate, and both are consequences of the public data that exists:
 
-- **RRN, PHONE and ADDRESS are Korean-only.** They are Korean-format entities; there is no
-  English counterpart in scope.
-- **Only PER and ORG come from real text.** Every other type is fully synthetic, because a
-  lawful corpus of real ones does not exist — see §5.
+- **RRN, PHONE and ADDRESS are Korean only.** They are entities with a Korean format. There is no
+  English equivalent in the scope.
+- **Only PER and ORG come from real text.** Each other type is fully synthetic, because a lawful
+  corpus of real examples does not exist. See §5.
 
 ---
 
-## 2. What the rows actually look like
+## 2. What the rows look like
 
-Everything below is real output, not illustration. Regenerate it any time:
+Everything below is real output. It is not an illustration. You can make it again at any time:
 
 ```bash
 uv run --frozen python scripts/show_examples.py            # generated rows + the encoding
@@ -62,8 +63,8 @@ uv run --frozen python scripts/show_examples.py --corpus   # also fetch real cor
 
 ### Training positives — our generator
 
-Each row is one sentence plus exact character offsets. Note the Korean spans **stop before the
-particle**: `원훈해는` is name + topic particle, and the gold span is the three characters.
+Each row is one sentence with exact character offsets. Note that a Korean span **stops before the
+particle**: `원훈해는` is a name and a topic particle, and the gold span is the three characters.
 
 | generated text | gold |
 | --- | --- |
@@ -79,16 +80,16 @@ particle**: `원훈해는` is name + topic particle, and the gold span is the th
 | `책임자 김호연이 Sarah Lewis 확인했습니다` | `PER='김호연'` @4:7 · `PER='Sarah Lewis'` @9:20 |
 | `정지은은 보고서를 읽었습니다` | `PER='정지은'` @0:3 — **hard negative** |
 
-The last row is the point of the whole particle design. `정지은` ends in the syllable `은`, and the
-topic particle is *also* `은`, so the sentence reads `정지은` + `은`. A model that learned "trim a
-trailing 은" would be wrong here; one that learned "keep it" would be wrong on `김철수는`. Both
-appear in training, so the boundary has to be learned rather than guessed.
+The last row is the reason for the full particle design. `정지은` ends with the syllable `은`, and the
+topic particle is *also* `은`. So the sentence is `정지은` and `은`. A model that learned "remove a
+final 은" is wrong here. A model that learned "keep it" is wrong on `김철수는`. Both occur in
+training, so the model must learn the boundary. It cannot guess it.
 
-Rows two and three show the same entity type in a **cued** frame and a **type-agnostic** one. The
-second carries no hint at all — RRN, PHONE and CARD all share that exact sentence — so only the
-digits' structure can assign the label.
+Rows two and three show the same entity type in a frame **with a cue** and in a frame that is
+**independent of the type**. The second frame carries no hint at all, and RRN, PHONE and CARD all
+share that exact sentence. So only the structure of the digits can give the label.
 
-### Training negatives — no PII at all
+### Training negatives — no PII
 
 | generated text | gold |
 | --- | --- |
@@ -98,13 +99,13 @@ digits' structure can assign the label.
 | `회의는 2026년 5월 12일 17시 입니다` | *(none)* |
 | `버전 5.40.139 로 업데이트했습니다` | *(none)* |
 
-The order numbers are deliberately shaped like RRNs — eight digits, hyphen, four more. Before these
-existed the model labelled exactly this kind of string as an RRN.
+The order numbers deliberately have the shape of an RRN: eight digits, a hyphen and four more
+digits. Before these examples existed, the model gave the label RRN to exactly this kind of string.
 
 ### Held-out sets — different pools *and* different frames
 
-The same generators, drawing from a different third of every entity pool and a different group of
-sentence frames:
+These use the same generators, but they take a different third of each entity pool and a different
+group of sentence frames:
 
 | set | generated text | gold |
 | --- | --- | --- |
@@ -114,12 +115,13 @@ sentence frames:
 | `test` | `한희진은 프로젝트를 맡았습니다` | `PER='한희진'` |
 | `test` | `본인 확인용 주민번호 470404-3611229 제출합니다` | `RRN='470404-3611229'` |
 
-Nothing in these sentences — neither the name nor the frame — appears in training. `이은은은` is the
-hard-negative case again in the held-out pool: a three-syllable name ending in `은`, followed by the
-topic particle `은`.
+Nothing in these sentences occurs in training. The names do not, and the frames do not. `이은은은` is
+the hard-negative case again, in the held-out pool: a name of three syllables that ends with `은`,
+with the topic particle `은` after it.
 
-`gen` and `test` also share nothing with **each other**: different pool thirds, different frames,
-and different random streams, so even the generated identifiers differ. A test asserts it.
+`gen` and `test` also share nothing with **each other**. They have different thirds of the pools,
+different frames and different random streams, so even the generated identifiers are different. A
+test asserts this.
 
 ### Real corpus rows
 
@@ -130,13 +132,13 @@ and different random streams, so even the generated identifiers differ. A test a
 | Few-NERD | `It starred Hicks 's wife , Ellaline Terriss and Edmund Payne .` | `PER='Hicks'` · `PER='Ellaline Terriss'` · `PER='Edmund Payne'` |
 | Few-NERD | `Pakistani scientists and engineers ' working at IAEA became aware…` | `ORG='IAEA'` |
 
-These are the only rows in the dataset containing real people's names, and they come from
-permissively-licensed public NER corpora — not from anything we collected. See §7.
+These are the only rows in the dataset with the names of real people. They come from public NER
+corpora with permissive licences. We collected none of them. See §7.
 
-### What the model actually receives
+### What the model receives
 
-A sentence becomes two things: a list of **tagging units** with BIO tags, then subword ids where
-only each unit's *first* subword is supervised.
+A sentence becomes two things: a list of **tagging units** with BIO tags, then subword ids. Only the
+*first* subword of each unit is supervised.
 
 ```
 raw text : 김철수는 010-2345-6789 로 연락 주세요
@@ -160,114 +162,117 @@ step 2 — tokenize the units; supervise the first subword of each, ignore the r
   …
 ```
 
-Two things this makes visible. **The particle `는` gets its own unit and is tagged `O`**, which is
-only possible because of the syllable pre-split — without it SentencePiece merges `수는` into one
-token and the correct span cannot be expressed at all.
+This makes two items visible. **The particle `는` has its own unit, with the tag `O`.** This is
+possible only because of the syllable pre-split. Without the pre-split, SentencePiece merges `수는`
+into one token, and the correct span cannot be expressed.
 
-And the labels often sit on a lone `▁`, because SentencePiece emits one for the space preceding a
-unit. That is harmless here since labels ride on *units*, but it is exactly why tokenizer offsets
-are never trusted: reading spans from `return_offsets_mapping` scored a known-correct model 0/6 in
-testing.
+Also, the labels frequently sit on a single `▁`, because SentencePiece writes one for the space
+before a unit. This does no harm here, because the labels are on *units*. But it is exactly why we
+never trust the tokenizer offsets: in our tests, a read of the spans from `return_offsets_mapping`
+scored a known-correct model 0 of 6.
 
-## 3. How it was built
+## 3. How we built it
 
 ### The generator
 
-Formats come from **specifications**, and every value is constructed. Rules worth stating because
-the obvious implementation of each is wrong:
+The formats come from **specifications**, and we construct each value. These rules are important,
+because the obvious implementation of each one is wrong:
 
-- **Korean particles are attached in the text but excluded from the span**, and never stripped
-  programmatically. Stripping corrupts correct spans: `은` is a common name-final syllable
-  (한지은) and `도` a province suffix (강원도). The generator instead emits **hard negatives** —
-  the same syllable entity-internal in one sentence and a particle in the next — so the boundary
-  is learnable rather than guessable. Two of every thirteen generated examples are hard negatives.
-- **Particle allomorphs follow batchim.** `김철수` takes `는`, `박지은` takes `은`. Getting this
-  wrong produces text no Korean speaker would write, and the model would learn from it anyway.
-- **RRNs come in two populations.** Pre-2020 numbers satisfy the mod-11 check digit; the October
-  2020 reform randomised the trailing digits, so post-2020 numbers mostly do not. The generator
-  emits both at roughly 50/50, and a test asserts that only ~10% of the post-2020 population
-  passes by chance. Emitting only valid numbers would teach a distribution that does not exist
-  and invite a checksum-gated detector that misses most real RRNs.
-- **Mobile numbers respect the numbering rule** `010-ABYY-YYYY` with A in 2–9. The brief's own
-  example, `010-1234-5678`, violates it — it is a placeholder, not a number, so it is not the
-  pattern we generate.
-- **Card numbers are Luhn-valid**, completed from documented issuer prefixes. No real card
-  number appears anywhere; PCI-DSS is the reason a corpus of real ones cannot exist.
+- **A Korean particle attaches in the text, but the span excludes it.** We never remove a particle
+  with code. Removal corrupts correct spans: `은` is a frequent final syllable in a name (한지은),
+  and `도` is a province suffix (강원도). Instead, the generator writes **hard negatives**: the same
+  syllable inside an entity in one sentence, and as a particle in the next. So the model can learn
+  the boundary instead of a guess. Two of each thirteen generated examples are hard negatives.
+- **The particle allomorph follows the batchim.** `김철수` takes `는`, and `박지은` takes `은`. An
+  error here makes text that no Korean speaker writes, and the model learns from it anyway.
+- **There are two populations of RRN.** A number from before 2020 satisfies the mod-11 check digit.
+  The reform of October 2020 made the final digits random, so most numbers after 2020 do not. The
+  generator writes both at about 50/50, and a test asserts that only about 10% of the population
+  after 2020 passes by chance. If we write only valid numbers, we teach a distribution that does not
+  exist, and we invite a detector with a checksum gate that misses most real RRNs.
+- **A mobile number obeys the numbering rule** `010-ABYY-YYYY`, with A in the range 2–9. The example
+  in the brief, `010-1234-5678`, does not obey the rule. It is a placeholder and not a number, so it
+  is not the pattern that we generate.
+- **A card number is valid under Luhn**, and we complete it from documented issuer prefixes. No real
+  card number occurs anywhere. PCI-DSS is the reason that a corpus of real card numbers cannot
+  exist.
 
-Every generated example must survive **pre-split → tag → decode** and return the identical spans.
-That runs as a test over a large sample, which makes a mislabelled example a generation-time
-failure rather than something later blamed on the model.
+Each generated example must survive **pre-split → tag → decode** and give the identical spans. This
+runs as a test over a large sample. So an example with an incorrect label is a failure at generation
+time. It is not a problem that we give to the model later.
 
 ### Text normalisation
 
-**NFC, pinned. NFKC banned.** Character offsets are only meaningful against one normal form.
-NFKC turns `㈜한국` from 3 characters into 5, shifting every later offset by 2; NFD explodes
-`김철수` from 3 code points to 8, so a gold span of `(0,3)` selects only `김`. Both were measured,
-not assumed. Input is NFC-normalised once at ingest and offsets are defined against that string —
-including in the redaction CLI's output.
+**NFC, pinned. NFKC is not permitted.** A character offset has a meaning against one normal form
+only. NFKC changes `㈜한국` from 3 characters to 5, and moves each later offset by 2. NFD changes
+`김철수` from 3 code points to 8, so a gold span of `(0,3)` selects only `김`. We measured both. We
+did not assume them. We normalise the input to NFC one time when it enters, and we define the offsets
+against that string. This includes the output of the redaction CLI.
 
-### Sentences that contain no PII at all
+### Sentences with no PII
 
-Every sentence the generator originally produced contained an entity. The consequence stayed
-invisible until it was measured: the model had **never seen a number it was supposed to leave
-alone**, and the evaluation could never charge it for firing on one. Korean `PHONE` scored recall
-1.000 against precision 0.399.
+Each sentence that the generator first made contained an entity. The consequence stayed invisible
+until we measured it: the model had **never seen a number that it must not touch**, and the
+evaluation could never charge it for a detection on one. Korean `PHONE` scored a recall of 1.000
+against a precision of 0.399.
 
-Two kinds of negative now exist, both shaped to be *confusable* — one that looks nothing like a
-positive is free to classify and teaches nothing:
+Two kinds of negative now exist. Both have a shape that is *confusable*, because a negative that
+looks nothing like a positive is easy to classify and teaches nothing:
 
-- **Numeric** — order numbers deliberately RRN-shaped (`20260803-1147`), postcodes deliberately
-  address-adjacent, plus dates, money, versions and counts. Nothing is card-shaped: a 16-digit
-  Luhn-valid negative would teach the model to miss real cards, and a test asserts it stays that
-  way. The numbers are generated per example rather than fixed, so 300 draws yield more than 150
-  distinct sentences instead of a dozen memorised strings.
-- **Prose** — ordinary sentences with no PII and no digits. Built to fix a measured failure (the
-  model called 교육 an organisation in 34 held-out sentences), then **found not to help**, so it
-  ships off by default. Reasoning and numbers in
-  [the optimisation write-up](results/pii-experiments/OPTIMISATION.md).
+- **Numeric.** Order numbers deliberately have the shape of an RRN (`20260803-1147`), and postcodes
+  are deliberately near to an address. There are also dates, money, versions and counts. Nothing has
+  the shape of a card: a negative of 16 digits that is valid under Luhn teaches the model to miss a
+  real card, and a test asserts that this stays true. We generate the numbers for each example
+  instead of a fixed list, so 300 draws give more than 150 different sentences, and not a dozen
+  memorised strings.
+- **Prose.** Ordinary sentences with no PII and no digits. We built these to correct a measured
+  failure: the model called 교육 an organisation in 34 held-out sentences. Then we **found that they
+  do not help**, so they ship off by default. [The optimisation
+  writeup](results/pii-experiments/OPTIMISATION.md) gives the reasoning and the numbers.
 
-**15% of every evaluation set** is negatives — fixed, not a per-configuration knob, so precision
-stays comparable across experiments.
+**15% of each evaluation set** is negatives. This is fixed, and it is not a control for each
+configuration, so the precision stays comparable across the experiments.
 
 ### The evaluation sets
 
-The easy path — hold out a slice of the training generator — measures how well the model
-memorised our templates. The pipeline proof did exactly that and scored a **perfect F1**, which
-is a warning rather than a result.
+The easy method is to hold out a slice of the training generator. This measures how well the model
+memorised our templates. The proof of the pipeline did exactly this and scored a **perfect F1**. That
+is a warning, and not a result.
 
-So `gen` holds out **both** the entity pools and the sentence scaffolds. The pools are partitioned
-before generation and the disjointness is **asserted in code**, not promised in prose. That
-assertion has already earned its place: on its first run it caught `EN_ORGS` being a module
-constant used verbatim as complete entity surfaces, so `gen` had inherited five organisation names
-straight from training. Written down as "held-out generators", it had been false.
+So `gen` holds out **both** the entity pools and the sentence scaffolds. We partition the pools
+before generation, and the code **asserts** that they do not intersect. Prose does not promise it.
+That assertion has already shown its value. On its first run it found that `EN_ORGS` was a module
+constant in use word for word as complete entity surfaces, so `gen` had five organisation names
+directly from training. We had written "held-out generators", and it was false.
 
-`dev` is kept and reported precisely because it is the optimistic number — the **dev-to-gen gap**
-is a finding about the data, and burying it would hide the most useful thing the evaluation says.
+We keep `dev` and report it exactly because it is the optimistic number. The **dev-to-gen gap** is a
+finding about the data, and to hide the gap removes the most useful statement that the evaluation
+makes.
 
-**There are three partitions, not two.** `gen` was used to diagnose why the first model failed,
-which makes it a development set from that moment on — tuning against it and then reporting it
-would be the same self-deception `dev` exists to expose. Entity pools and the ten sentence frames
-per type are therefore split three ways (frames 0–5 training, 6–7 `gen`, 8–9 `test`), and `test`
-sits behind an explicit flag so it cannot be consumed by accident. Its own caveats are recorded in
-[`TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md), including that it has
-been observed once and that it is probably *easier* than `gen`.
+**There are three partitions, and not two.** We used `gen` to diagnose the failure of the first
+model, and this makes it a development set from that time. To tune against it and then report it is
+the same self-deception that `dev` exists to show. So we divide the entity pools and the ten sentence
+frames for each type three ways (frames 0–5 for training, 6–7 for `gen`, and 8–9 for `test`). `test`
+is behind an explicit flag, so we cannot use it by accident.
+[`TEST-SET-DISCLOSURE.md`](results/pii-experiments/TEST-SET-DISCLOSURE.md) records its own warnings:
+that we observed it one time, and that it is probably *less difficult* than `gen`.
 
-Some frames carry **no cue to the entity's type at all**, and RRN, PHONE and CARD share those
-frames verbatim at matching indices. Inside one, the only thing that can assign a label is the
-value's own structure. The sharing is the entire mechanism — if the frames differed per type they
-would simply become the new cue — so a test asserts they stay identical.
+Some frames carry **no cue at all to the type of the entity**, and RRN, PHONE and CARD share those
+frames word for word at the same indices. Inside such a frame, only the structure of the value can
+give a label. This sharing is the full mechanism. If the frames were different for each type, they
+become the new cue. So a test asserts that they stay identical.
 
 ### A hazard in the corpus quarantine
 
-`quarantine()` shuffles whatever list it is handed, so the held-out slice depends on the **whole
-list**, not on stable per-row identity. Two runs that load different numbers of corpus rows produce
-held-out slices that are **not nested**: a row quarantined out of one sits inside the other's
-training set.
+`quarantine()` shuffles the list that it receives. So the held-out slice depends on the **full
+list**, and not on a stable identity for each row. Two runs that load different numbers of corpus
+rows give held-out slices that are **not nested**: a row that one run quarantines is inside the
+training set of the other run.
 
-This is not hypothetical. Scoring a model trained with 4,563 corpus rows against a REAL set built
-from 2,260 put **375 of that set's 452 rows — 83% — inside the model's own training data**, and
-inflated its score by 0.13. Training now records its corpus row count beside the weights, and the
-evaluation refuses to run when the two disagree.
+This is not hypothetical. We scored a model that trained with 4,563 corpus rows against a REAL set
+built from 2,260 rows. This put **375 of the 452 rows of that set — 83% — inside the training data of
+the model**, and it increased the score by 0.13. The training now records its count of corpus rows
+next to the weights, and the evaluation refuses to run if the two counts do not agree.
 
 ---
 
@@ -275,173 +280,178 @@ evaluation refuses to run when the two disagree.
 
 | source | used for | licence | verified |
 | --- | --- | --- | --- |
-| Our generator | RRN, PHONE, ADDRESS, CARD, EMAIL, and most PER/ORG | n/a — written here | — |
-| [KLUE-NER](https://huggingface.co/datasets/klue/klue) | Korean PER, ORG in real sentences | CC-BY-SA-4.0 | HF tag + GitHub SPDX |
-| [Few-NERD](https://huggingface.co/datasets/DFKI-SLT/few-nerd) (supervised) | English PER, ORG in real sentences | CC-BY-SA-4.0 | HF tag |
-| `FacebookAI/xlm-roberta-base` | base encoder | MIT | model card |
+| Our generator | RRN, PHONE, ADDRESS, CARD, EMAIL, and most PER and ORG | not applicable. We wrote it here | — |
+| [KLUE-NER](https://huggingface.co/datasets/klue/klue) | Korean PER and ORG in real sentences | CC-BY-SA-4.0 | HF tag and GitHub SPDX |
+| [Few-NERD](https://huggingface.co/datasets/DFKI-SLT/few-nerd) (supervised) | English PER and ORG in real sentences | CC-BY-SA-4.0 | HF tag |
+| `FacebookAI/xlm-roberta-base` | the base encoder | MIT | model card |
 
-Corpus labels are mapped **narrowly**: only `PS`/`OG` (KLUE) and `person`/`organization`
-(Few-NERD) transfer. Everything else is dropped, with the reason recorded in code:
+We map the corpus labels **narrowly**. Only `PS` and `OG` (KLUE) and `person` and `organization`
+(Few-NERD) transfer. We drop each other label, and the code records the reason:
 
 | dropped | why |
 | --- | --- |
-| KLUE `LC`, Few-NERD `location` | a city or country is **not a street address**; mapping it onto `ADDRESS` would train the model to call `서울` an address and then score it as a false positive against the real definition |
+| KLUE `LC`, Few-NERD `location` | a city or a country is **not a street address**. A map onto `ADDRESS` trains the model to call `서울` an address, and then the real definition scores it as a false positive |
 | KLUE `DT`, `TI`, `QT` | dates, times and quantities are not scored types |
 | Few-NERD `building`, `art`, `event`, `product`, `other` | not scored types |
 
-### Considered and deliberately not used
+### Examined, and deliberately not used
 
-An absence with a reason is evidence; a silent absence looks like an oversight.
+An absence with a reason is evidence. An absence with no record looks like an error.
 
-| source | why not |
+| source | why we refused it |
 | --- | --- |
-| CoNLL-2003 | Reuters copyright; not licensed for redistribution or training here |
+| CoNLL-2003 | Reuters copyright. The licence does not permit redistribution or training here |
 | OntoNotes 5 | LDC licence, non-commercial |
-| ai4privacy (all sizes) | custom restrictive licence; the data is watermarked |
+| ai4privacy (all sizes) | A custom restrictive licence. The data has a watermark |
 | MultiNERD | NonCommercial |
-| WikiANN | licence recorded as **unknown** — not something to put in a data card |
-| AI-Hub Korean sets | territorial restriction on export out of Korea |
-| KMOU / NAVER 2018 | NonCommercial, and competition-only (return-or-destroy) terms |
-| **KDPII** | see §5 — a contamination decision, not a licence one |
+| WikiANN | The licence is recorded as **unknown**. We must not put this in a data card |
+| AI-Hub Korean sets | A territorial restriction on export out of Korea |
+| KMOU / NAVER 2018 | NonCommercial, and competition-only terms (return or destroy) |
+| **KDPII** | See §5. This is a decision about contamination, and not about a licence |
 
 ---
 
-## 5. Contamination risk, and how it was contained
+## 5. Contamination risk, and how we contained it
 
 The brief says plainly: **"Please do not train on any data resembling our evaluation set."** We
-cannot see that set, so this is about knowing where the risk concentrates.
+cannot see that set, so this is about knowledge of where the risk concentrates.
 
-**KDPII** (Yonsei/TSCIENTIFIC, CC-BY-4.0, DOI `10.5281/zenodo.10968609`) is simultaneously the
-best Korean PII resource available and the single highest contamination risk. It is the **only**
-Korean corpus whose label set maps almost one-to-one onto the brief's seven types — person, RRN,
-phone, email, address, card, organisation. If the hidden Korean evaluation was built from anything
-public, this is by far the likeliest source.
+**KDPII** (Yonsei/TSCIENTIFIC, CC-BY-4.0, DOI `10.5281/zenodo.10968609`) is at the same time the best
+Korean PII resource available and the highest single contamination risk. It is the **only** Korean
+corpus whose label set maps almost one to one onto the seven types of the brief: person, RRN, phone,
+email, address, card and organisation. If the hidden Korean evaluation came from public data, this is
+by far the most probable source.
 
-**We did not use it.** That is the containment: not a held-out slice, not a disclosure, just
-exclusion. The risk of overlapping the graders' set outweighed the coverage.
+**We did not use it.** That is the containment. It is not a held-out slice, and it is not a
+disclosure. It is exclusion. The risk of an overlap with the set of the graders is larger than the
+value of the coverage.
 
-**It cost us.** KDPII holds the only real Korean RRN spans (184) and card spans (745) in any
-usable corpus. Excluding it is the direct reason RRN, CARD, PHONE and ADDRESS are **entirely
-synthetic** and have never been validated against a single real Korean example. If the model is
-weak on those types against the hidden set, this decision is the most likely cause.
+**This cost us.** KDPII holds the only real Korean RRN spans (184) and card spans (745) in any usable
+corpus. Its exclusion is the direct reason that RRN, CARD, PHONE and ADDRESS are **fully synthetic**,
+and that we never validated them against one real Korean example. If the model is weak on these types
+against the hidden set, this decision is the most probable cause.
 
-Two smaller flags, both accepted:
+Two smaller items, and we accept both:
 
-- **Few-NERD** is routinely folded into PII benchmarks. Its PER/ORG spans could overlap a
-  Wikipedia-derived evaluation set. Accepted: PER/ORG overlap on general NER text is unavoidable
-  and normal, and it is the one place real-text breadth genuinely helps.
-- **REDACT** (arXiv 2606.19881) is the closest public analogue to the *shape* of the hidden set —
-  51 entity types, 25 languages including Korean, with an explicit code-switching axis. It was
-  never trained on and never downloaded. It also ships no `LICENSE` file.
+- **Few-NERD** frequently goes into a PII benchmark. Its PER and ORG spans can overlap an evaluation
+  set that comes from Wikipedia. We accept this: an overlap of PER and ORG on general NER text
+  cannot be prevented and is normal, and it is the one place where the breadth of real text truly
+  helps.
+- **REDACT** (arXiv 2606.19881) is the nearest public analogue to the *shape* of the hidden set: 51
+  entity types, 25 languages with Korean, and an explicit code-switching axis. We never trained on
+  it and never downloaded it. It also ships no `LICENSE` file.
 
-### Auditable quarantine
+### An auditable quarantine
 
-Corpus rows are split by a seeded shuffle and the held-out indices are **written to disk**
-(`results/pii/data_manifest.json`), so "we did not train on the evaluation rows" is checkable
-rather than asserted.
+We divide the corpus rows with a seeded shuffle, and we **write the held-out indices to disk**
+(`results/pii/data_manifest.json`). So you can check the statement "we did not train on the
+evaluation rows". We do not only assert it.
 
 ### Leakage, measured by source
 
-The run reports overlap between each evaluation split and training, attributed to its source,
-because the two mean opposite things:
+The run reports the overlap between each evaluation split and training, and gives the source. The two
+sources mean opposite things:
 
-- **Overlap with our generator** would break the pool partition and make a `gen` score
-  meaningless. It must be zero, and the run **aborts** if it is not.
-- **Overlap with the corpus rows** is a fact about names. The first full run stopped on three
-  of them — `이지은`, `조민아`, `한지은` — which are real names in KLUE-NER that our generator
-  independently produced, because Korean given names come from a small inventory. These are
-  **reported, not removed**: deleting them would strip exactly the most common names from the
-  held-out set and bias it in the model's favour.
+- **An overlap with our generator** breaks the pool partition and makes a `gen` score meaningless.
+  It must be zero, and the run **stops** if it is not.
+- **An overlap with the corpus rows** is a fact about names. The first full run stopped on three
+  names: `이지은`, `조민아` and `한지은`. These are real names in KLUE-NER, and our generator made
+  them independently, because Korean given names come from a small inventory. We **report these. We
+  do not remove them.** Deletion removes exactly the most frequent names from the held-out set, and
+  it biases the set toward the model.
 
-Measured on the reported run:
+These are the measurements on the reported run:
 
-| split | shares surfaces with our generator | shares surfaces with corpus rows |
+| split | shares surfaces with our generator | shares surfaces with the corpus rows |
 | --- | ---: | ---: |
-| `dev` | 180 *(by design — it is the optimistic set)* | 2 |
-| `gen` | **0** *(asserted; the run aborts otherwise)* | 3 |
+| `dev` | 180 *(by design. It is the optimistic set)* | 2 |
+| `gen` | **0** *(asserted. The run stops if it is not zero)* | 3 |
 | `switched` | **0** | 0 |
 | `real` | 3 | **315** |
 
-**That last cell qualifies `real`'s score and should not be read past.** `real` is held out by row,
-not by entity, and a news corpus mentions the same people and organisations repeatedly — so 315 of
-its entity surfaces were also seen during training. Its 0.7142 is therefore **not** a clean
-generalisation measurement for names; it measures performance on unseen *sentences* about
-partly-seen *entities*. `gen` is the set with the strong claim behind it. Quarantining by entity
-instead of by row would fix this, and would be the right thing to do next.
+**That last cell limits the score of `real`, and you must not read past it.** We hold out `real` by
+row, and not by entity. A news corpus writes about the same people and organisations many times, so
+the model also saw 315 of its entity surfaces during training. So its 0.7142 is **not** a clean
+measurement of generalisation for names. It measures the performance on new *sentences* about
+*entities* that the model saw in part. `gen` is the set with the strong claim behind it. A quarantine
+by entity instead of by row corrects this, and it is the correct next step.
 
 ---
 
 ## 6. Known failure modes and limitations
 
-Stated as limitations rather than omitted.
+We state these as limitations. We do not omit them.
 
-1. **There is no documented inventory of Korean given-name syllables.** The research could not
-   find one. The 16 syllables the generator draws from are a *plausible construction*, not an
-   authoritative distribution. Real Korean given names are far more diverse, so the model has
-   seen a narrower slice of name-space than it will meet in production. This is the largest
-   known gap in the data.
+1. **There is no documented inventory of Korean given-name syllables.** The research could not find
+   one. The 16 syllables that the generator uses are a *plausible construction*. They are not an
+   authoritative distribution. Real Korean given names are much more diverse, so the model saw a
+   narrower part of the name space than it meets in production. This is the largest known gap in the
+   data.
 
-2. **We are both author and examiner of the code-switched set.** No public EN-KO code-switched
-   NER benchmark exists, so `switched` was written here. Its sentence frames come from the
-   held-out half, but they are still *our* frames — a good score on it is evidence about our
-   generator, not about code-switching in the wild.
+2. **We are both the author and the examiner of the code-switched set.** There is no public EN-KO
+   code-switched NER benchmark, so we wrote `switched` here. Its sentence frames come from the
+   held-out half, but they are still *our* frames. A good score on it is evidence about our
+   generator. It is not evidence about code-switching in the world.
 
-3. **`real` covers only PER and ORG.** The public corpora are general NER, not PII. So `real`
-   says nothing at all about RRN, CARD, PHONE, EMAIL or ADDRESS, and its micro-F1 is **not
-   comparable** with the synthetic sets' — it is a different mix of types over different text.
+3. **`real` covers only PER and ORG.** The public corpora are general NER, and not PII. So `real`
+   tells us nothing about RRN, CARD, PHONE, EMAIL or ADDRESS, and its micro-F1 is **not comparable**
+   with the micro-F1 of the synthetic sets. It is a different mixture of types, over different text.
 
-4. **The synthetic scaffolds are narrow.** Two templates per generator type, one half for
-   training and one held out. Real text carries PII in far more varied contexts. The
-   dev-to-gen gap measures how much the model leans on frames; it cannot measure what happens
-   in a frame neither half contains.
+4. **The synthetic scaffolds are narrow.** There are two templates for each generator type: one half
+   for training, and one half held out. Real text carries PII in many more contexts. The dev-to-gen
+   gap measures how much the model uses the frames. It cannot measure what happens in a frame that
+   neither half contains.
 
-5. **Address realism is shallow.** Korean addresses are assembled from province, district, road
-   and number pools. They are structurally correct 도로명주소 and 지번주소, but they name
-   combinations that may not exist, and they do not cover apartment/building sub-address forms.
+5. **The addresses are not fully realistic.** We assemble a Korean address from pools of provinces,
+   districts, roads and numbers. The result is structurally correct 도로명주소 and 지번주소, but the
+   combinations can be combinations that do not exist. They also do not cover the sub-address forms
+   for an apartment or a building.
 
-6. **Sentence-length inputs only.** Every example is one sentence. Documents, tables and forms —
-   where PII usually lives — are out of scope for this dataset.
+6. **Inputs are sentences only.** Each example is one sentence. Documents, tables and forms are out
+   of the scope of this dataset, and PII usually occurs in them.
 
-7. **No adversarial or obfuscated PII.** No spaced-out digits, no `at`-for-`@`, no full-width
-   digits, no deliberate evasion. A redaction tool facing hostile input would need them.
+7. **There is no adversarial or obfuscated PII.** There are no spaced digits, no `at` for `@`, no
+   full-width digits, and no deliberate evasion. A redaction tool that meets hostile input needs
+   them.
 
 ---
 
 ## 7. A research-hygiene incident, recorded
 
-Early in this work, a research agent tasked with finding Korean PII formats **harvested real
-contact data from roughly 74 live Korean websites** — names, phone numbers and addresses of real
-people and organisations.
+Early in this work, we gave a research agent the task to find Korean PII formats. The agent
+**harvested real contact data from about 74 live Korean websites**: the names, the phone numbers and
+the addresses of real people and organisations.
 
-That was stopped, the harvested data was purged, and none of it reached any dataset, commit or
-model in this repository. It is recorded here rather than quietly deleted because a data card that
-omits it would misrepresent how the data was produced.
+We stopped this and purged the harvested data. None of it went into a dataset, a commit or a model in
+this repository. We record it here instead of a silent deletion, because a data card that omits it
+misrepresents how we made the data.
 
-**The rule adopted since, and followed for everything above:** PII formats come from
-**specifications, never from harvesting instances of them**. Forbidden without exception:
-fetching any web page in order to extract PII instances in any language from any site; writing or
-running scripts that crawl and pattern-match contact data; and using any real person's or
-organisation's actual details as an example. Formats are illustrated with synthetic values
-constructed from documented rules — which is how every value in this dataset was made.
+**This is the rule that we adopted after the incident, and we followed it for everything above.** A
+PII format comes from a **specification. It never comes from a harvest of instances.** These actions
+are forbidden with no exception: a fetch of any web page to extract PII instances, in any language
+and from any site; the writing or execution of a script that crawls and pattern-matches contact data;
+and the use of the true details of a real person or a real organisation as an example. We show a
+format with synthetic values, constructed from documented rules. This is how we made each value in
+this dataset.
 
 ---
 
-## 8. Intended use, and use it is not fit for
+## 8. Intended use, and use that it is not fit for
 
-**Intended:** training and evaluating a span tagger for the seven types above, on
-sentence-length English, Korean and code-switched text, run on-premises with no external API.
+**Intended:** to train and evaluate a span tagger for the seven types above, on sentence-length
+English, Korean and code-switched text, on premises and with no external API.
 
-**A limit that the optimisation made explicit.** Widening this dataset raised held-out scores on
-*our own generator* by a large, real margin (`gen` +0.159, `switched` +0.196, both many times the
-measured run-to-run spread) and moved real-text performance by +0.021, which is exactly the noise
-floor. Improving a synthetic generator mostly buys performance on that synthetic generator. Anyone
-reading the headline numbers should weight `real` — the only set here drawn from text we did not
-write — far more heavily than its two-type coverage might suggest.
+**A limit that the optimisation made explicit.** A larger dataset increased the held-out scores on
+*our own generator* by a large and real margin (`gen` +0.159 and `switched` +0.196, both many times
+the measured run-to-run range). But it moved the real-text performance by +0.021, which is exactly
+the noise floor. An improvement to a synthetic generator mostly gives performance on that synthetic
+generator. A reader of the headline numbers must give much more weight to `real` than its coverage of
+two types suggests, because `real` is the only set here from text that we did not write.
 
-**Not fit for:** production redaction without further evaluation on real data. The precision/recall
-balance here optimises F1; a redaction tool protecting real people should sit further toward
-recall, since a missed RRN is a disclosure and a false positive is an inconvenience. See the
-[design doc](docs/design-track2.md) for that trade-off in full.
+**Not fit for:** production redaction without more evaluation on real data. The balance of precision
+and recall here optimises F1. A redaction tool that protects real people must sit nearer to recall,
+because an RRN that the tool misses is a disclosure, and a false positive is an inconvenience. The
+[design doc](docs/design-track2.md) gives that trade-off in full.
 
-**Also not fit for:** any claim about the seven types over documents, forms, adversarial input, or
-name distributions wider than §6.1 describes.
+**Also not fit for:** any claim about the seven types over documents, over forms, over adversarial
+input, or over name distributions wider than §6.1 describes.

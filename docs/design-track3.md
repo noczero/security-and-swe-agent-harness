@@ -1,37 +1,38 @@
 # Track 3 — SWE agent: design document
 
-## What was built
+## What we built
 
-A harness that wraps `mini-swe-agent`'s control loop and recovers tasks the reference agent loses,
-holding the model, decoding, seed and LLM-call budget identical so any difference is attributable
-to scaffolding alone.
+We built a harness around the control loop of `mini-swe-agent`. The harness recovers tasks that the
+reference agent loses. The model, the decoding, the seed and the LLM-call budget stay identical, so
+only the scaffold can cause a difference.
 
-The harness is a subclass of the reference agent's own benchmark agent, and the harness run goes
-through mini-swe-agent's **unmodified** SWE-bench runner with one symbol swapped: the agent class.
-The model layer, container layer, dataset filter and scoring path are the same objects in both
-runs. This was chosen over writing a fresh agent precisely because it removes the need to argue
-that the plumbing is equivalent — it is the same plumbing.
+The harness is a subclass of the benchmark agent of the reference agent. The harness run goes through
+the **unchanged** SWE-bench runner of mini-swe-agent, with one symbol replaced: the agent class. The
+model layer, the container layer, the dataset filter and the scoring path are the same objects in
+both runs. We selected this method instead of a new agent for one reason: it removes the need to
+argue that the plumbing is equivalent. It is the same plumbing.
 
-## Why these four components
+## Why we selected these four components
 
-Nothing here was chosen from a list of good ideas. The first baseline run was captured in full and
-each component targets something it actually did on `django__django-11880`, the *easiest* pinned
+We selected nothing here from a list of good ideas. We captured the full first baseline run. Each
+component is for something that the run did on `django__django-11880`, the *least difficult* pinned
 instance:
 
 | Observed failure | Component |
 | --- | --- |
-| Applied the correct fix via `sed`; the escape produced one space of indentation, the file stopped parsing, and nothing noticed | Post-edit syntax validation |
-| Issued one identical failing command **24 of 40 steps**; only 14 of 40 commands were distinct | Loop detection |
-| Never ran `git diff`, never submitted — a nearly-correct fix was discarded | Verifier-gated submission |
-| Hand-wrote a `sed` regex for an indentation-sensitive edit | Structured replace tool |
+| It applied the correct fix with `sed`. The escape gave one space of indentation, the file stopped parsing, and nothing found the problem | A syntax check after each edit |
+| It gave one identical failed command in **24 of 40 steps**. Only 14 of the 40 commands were different | Loop detection |
+| It never ran `git diff`, and it never submitted. An almost correct fix was lost | Submission through a verifier gate |
+| It wrote a `sed` regular expression by hand, for an edit that is sensitive to indentation | A structured replace tool |
 
-The model was not incapable. The scaffolding lost a solved task. That is the gap being closed, and
-it is why the lift is worth measuring rather than assumed.
+The model was not incapable. The scaffold lost a task that the model solved. This is the gap that we
+close, and it is why the lift is worth a measurement instead of an assumption.
 
-### Do those failures generalise, or was one instance unrepresentative?
+### Do these failures apply generally, or was one instance not representative?
 
-Choosing components from a single trajectory risks fixing something that only happened once, so the
-whole scored baseline was measured (`python -m swe_harness.failure_modes results/baseline`):
+If we select the components from one trajectory, we can correct something that happened only one
+time. So we measured the full scored baseline
+(`python -m swe_harness.failure_modes results/baseline`):
 
 | instance | exit | commands | distinct | max repeat | submitted |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -44,322 +45,333 @@ whole scored baseline was measured (`python -m swe_harness.failure_modes results
 | `sphinx-doc__sphinx-8035` | LimitsExceeded | 39 | 38 | 2 | no |
 | `sphinx-doc__sphinx-9698` | Submitted | 37 | 35 | 2 | **yes** |
 
-- Never submitted, the submission gate's target: **7 of 8**
+- Never submitted, which is the target of the submission gate: **7 of 8**
 - Never even ran `git diff`: **7 of 8**
-- Repeated one command 3+ times, loop detection's target: **3 of 8** (worst: 29 and 24 repeats)
-- Redundant commands overall: **69 of 280 (25%)**
+- Repeated one command 3 or more times, which is the target of loop detection: **3 of 8** (the worst
+  cases are 29 repeats and 24 repeats)
+- Redundant commands in total: **69 of 280 (25%)**
 
-Two things follow. The **submission gate is the highest-value component** — it addresses 7 of 8
-instances, not the 1 the original trajectory suggested. And the single instance the baseline
-resolved is *also the only one that ever ran `git diff`*: submitting was the differentiator, not
-problem-solving ability. Loop detection is narrower than it first appeared — real on 3 of 8, but not
-the dominant failure.
+Two results follow. The **submission gate is the component with the most value**, because it is for 7
+of the 8 instances, and not for the 1 instance that the first trajectory showed. And the one instance
+that the baseline resolved is *also the only instance that ran `git diff`*. The submission was the
+difference, and not the ability to solve the problem. Loop detection is narrower than it first
+appeared: it is real on 3 of 8, but it is not the primary failure.
 
-This reordering came from measuring rather than from the one trajectory the design started with.
+This new order came from a measurement, and not from the one trajectory that started the design.
 
-### What the harness changed about the agent's behaviour
+### What the harness changed in the behaviour of the agent
 
-Outcomes alone do not show whether the mechanisms worked, so the same analysis was run over the
-harness run. Comparing behaviour is more revealing than comparing scores:
+The results alone do not show if the mechanisms operate. So we ran the same analysis over the harness
+run. A comparison of the behaviour gives more information than a comparison of the scores:
 
 | | reference agent | harness |
 | --- | ---: | ---: |
 | Submitted a patch | **1/8** | **5/8** |
-| Redundant commands | 69/280 (**25%**) | 41/297 (**14%**) |
+| Redundant commands | 69/280 (**25%**) | 39/305 (**13%**) |
 | Never ran `git diff` themselves | 7/8 | 8/8 (the harness runs it) |
 | Instances resolved | 1/8 | **2/8** |
 
-The mechanisms plainly do what they were built to do: submissions rose from 1 to 5, and wasted
-commands more than halved.
+The mechanisms clearly do what we built them to do. The submissions went from 1 to 5, and the wasted
+commands decreased by more than half.
 
-**But five submissions produced only two resolutions.** Three patches were submitted that did not
-fix the problem. This is not a surprise — it is the documented limitation arriving exactly where
-predicted. The gate verifies that a patch exists and parses; it cannot verify that the patch is
-*correct*, because it deliberately never runs the graded tests. A submitted-but-wrong patch scores
-the same as no patch at all.
+**But five submissions gave only two resolutions.** The agent submitted three patches that did not
+correct the problem. This is not a surprise. It is the recorded limitation, and it occurs exactly
+where we predicted. The gate verifies that a patch exists and that it parses. It cannot verify that
+the patch is *correct*, because it deliberately never runs the graded tests. A patch that is
+submitted but wrong gets the same score as no patch.
 
-That is the single most useful thing this run says about where the next effort belongs: the
-bottleneck has moved. It is no longer "the agent never submits" — that is fixed — it is "the agent
-cannot tell a working fix from a plausible one." Behavioural verification is worth more than any
-further recovery machinery.
+This is the most useful statement that the run makes about the next work: the bottleneck moved. It is
+no longer "the agent never submits", because we corrected that. It is now "the agent cannot see the
+difference between a fix that operates and a fix that looks correct". Behavioural verification has
+more value than more recovery machinery.
 
 ## Decisions and trade-offs
 
-**Budget parity is defined as LLM calls.** Both runs get 40 model calls per instance. Deterministic
-harness machinery — the syntax probe, `git diff`, the emptiness check — costs none, because the
-model is the capability under test and scaffolding is not extra intelligence. This falls out of
-mini-swe-agent's own accounting rather than being bolted on: `step_limit` is enforced against
-`n_calls`, which only the model query increments. It is conservative toward the baseline, which
-already spends model calls on its own submit sequence. The alternative — charging every shell
-command — would have handicapped the harness for adding safety checks.
+**Budget parity is a count of LLM calls.** Both runs get 40 model calls for each instance. The
+deterministic machinery of the harness — the syntax probe, `git diff` and the check for an empty
+patch — costs no calls. The model is the capability under test, and a scaffold is not more
+intelligence. This comes from the accounting of mini-swe-agent itself, and we did not add it:
+`step_limit` applies against `n_calls`, and only the model query increases `n_calls`. This is
+conservative toward the baseline, which already uses model calls for its own submit sequence. The
+alternative is a charge for each shell command, and this would penalise the harness for its safety
+checks.
 
-**k = 1, reported as pass@1.** Decoding was verified deterministic (three identical requests, byte-
-identical output), so pass@k degenerates to pass@1: extra attempts would reproduce the first
-exactly. Making k>1 meaningful would require varying seeds, which measures *sampling variance*
-rather than *harness quality* — the wrong quantity for this comparison — at roughly triple the
-runtime. **Caveat:** this verifies sampling determinism for a fixed prompt. Inside an agent loop the
-prompt depends on container output, which can carry timestamps and other varying content, so runs
-are deterministic *given identical observations*, not guaranteed bit-identical end to end.
+**k = 1, reported as pass@1.** We verified that the decoding is deterministic (three identical
+requests gave output that is identical byte for byte). So pass@k becomes pass@1: more attempts give
+the same result as the first attempt. To make k>1 meaningful, we must change the seeds. This measures
+the *variance of the sampling*, and not the *quality of the harness*. That is the wrong quantity for
+this comparison, and it costs about three times the runtime. **Warning:** this verifies that the
+sampling is deterministic for a fixed prompt. Inside an agent loop, the prompt depends on the output
+of the container, which can contain timestamps and other content that changes. So the runs are
+deterministic *if the observations are identical*. They are not guaranteed to be identical from end
+to end.
 
-**Step limit 40.** The shipped default of 250 is unreachable at ~60–90 s per step. 40 is not a
-strawman for the baseline: in the captured run it had roughly 16 productive steps and lost the rest
-to a loop, so it failed for reasons the harness addresses rather than for want of budget.
+**A step limit of 40.** The default of 250 is not possible at about 60–90 s for each step. 40 is not
+unfair to the baseline: in the captured run, the baseline had about 16 productive steps and lost the
+other steps to a loop. So it failed for the reasons that the harness corrects, and not because the
+budget was too small.
 
-**The replace tool ships as a container command, not a second tool schema.** mini-swe-agent
-hardcodes a single `bash` tool and rejects any other, so adding one would mean modifying the model
-layer — the layer that must stay identical between runs. The agent still sees exactly one tool;
-only the commands available to it differ.
+**The replace tool is a container command, and not a second tool schema.** mini-swe-agent contains
+one `bash` tool and refuses any other tool. To add a tool, we must change the model layer, and that
+layer must stay identical between the runs. The agent still sees exactly one tool. Only the commands
+that it can use are different.
 
-**The submission gate does not run tests — a scope reduction, not a design choice.** The gate
-checks that a patch exists and that what the agent produced still parses; it does not execute any
-test suite before submitting. The plan called for running the repository's own tests, and the brief
-asks for "validation prior to submission (running the tests directly rather than relying on the
-model's assertion)". Only part of that is delivered.
+**The submission gate does not run tests. This is a scope reduction, and not a design choice.** The
+gate checks that a patch exists and that the output of the agent still parses. It runs no test suite
+before it submits. The plan asked for the tests of the repository, and the brief asks for "validation
+prior to submission (running the tests directly rather than relying on the model's assertion)". We
+deliver only a part of this.
 
-Two things are worth separating here, because it would be easy to blur them into an excuse.
-Consulting the benchmark's `FAIL_TO_PASS` tests genuinely *would* be leakage and is correctly
-excluded. But running the *repository's own* test suite is not leakage, and it was cut for time:
-each repository needs its own invocation (`runtests.py` for django, pytest for sphinx), and a test
-suite under x86 emulation costs minutes per call against a budget already spent on inference.
+Two things here are different, and it is easy to make them look like one excuse. To use the
+`FAIL_TO_PASS` tests of the benchmark *is* leakage, and we correctly exclude them. But to run the
+test suite *of the repository* is not leakage. We removed it for time: each repository needs its own
+command (`runtests.py` for django, pytest for sphinx), and a test suite under x86 emulation costs
+minutes for each call, against a budget that inference already uses.
 
-The consequence is honest: "verified submission" here means *verified non-empty and syntactically
-valid*, not *verified passing*. Closing that gap is the first item under Next steps.
+The consequence is clear: "verified submission" here means *verified to be not empty and correct in
+syntax*. It does not mean *verified to pass*. To close this gap is the first item under Next steps.
 
-## The v4 regression was my bug, and the wrong lesson was nearly published
+## The v4 regression was my bug, and I almost published the wrong lesson
 
-v4 scored 1/8 against v3's 2/8, losing `sphinx-doc__sphinx-9698`. I wrote up that regression as
-evidence that **scaffolding is not free** — that injected messages perturb a deterministic
-trajectory and can cost a solve. It is a tidy, plausible conclusion, and it was **wrong**.
+v4 scored 1/8 against 2/8 for v3, and lost `sphinx-doc__sphinx-9698`. I wrote up that regression as
+evidence that **a scaffold is not free** — that added messages change a deterministic trajectory and
+can cost a solved task. That is a clean and plausible conclusion, and it was **wrong**.
 
-Reading the trajectory instead of theorising: the agent made two *successful* edits to the correct
-file, then ran `git add sphinx/domains/python.py`. My submission gate checked `git diff`, which
-reports unstaged changes only. Staging made the agent's own correct patch invisible to the gate,
-which reported "no changes to submit" and ended the run with an empty patch.
+Then I read the trajectory instead of a theory. The agent made two *successful* edits to the correct
+file, then ran `git add sphinx/domains/python.py`. My submission gate examined `git diff`, which
+reports only the changes that are not staged. The staged file made the correct patch of the agent
+invisible to the gate. The gate reported "no changes to submit" and ended the run with an empty
+patch.
 
 | | `git diff` | `git diff HEAD` |
 | --- | ---: | ---: |
-| Before staging | 389 bytes | 389 bytes |
+| Before the file is staged | 389 bytes | 389 bytes |
 | After `git add` | **0 bytes** | **389 bytes** |
 
-Exactly one of eight instances used `git add`, and it is exactly the one that regressed. Every diff
-in the gate now runs against `HEAD`.
+Exactly one instance of the eight used `git add`, and it is exactly the instance that regressed. Each
+diff in the gate now runs against `HEAD`.
 
-Two things worth keeping from this. First, **v4's score is not a measurement of the harness** — it
-measures a harness that dropped patches, so it should not be read as evidence about intervention
-design. Second, and more uncomfortable: a plausible mechanism ("determinism means perturbation is
-costly") fitted the data well enough that I published it, and only trajectory-level evidence
-distinguished it from a one-line bug. The habit that caught it is the same one that caught the
-contamination false positive — read the artefact, not the summary statistic.
+Two lessons are worth keeping. First, **the v4 score is not a measurement of the harness.** It
+measures a harness that lost patches, so you must not read it as evidence about the design of an
+intervention. Second, and this is less comfortable: a plausible mechanism ("determinism makes a
+change costly") agreed with the data well enough that I published it. Only evidence at the level of
+the trajectory separated it from a one-line bug. The habit that found it is the same habit that found
+the contamination false positive: read the artifact, not the summary statistic.
 
-## Second iteration: what changed after the first measurement## Second iteration: what changed after the first measurement
+## Second iteration: what changed after the first measurement
 
-Everything below was built from the first run's evidence, then measured in a second run. Each item
-names the observation that motivated it.
+We built everything below from the evidence of the first run, then measured it in a second run. Each
+item names the observation that caused it.
 
-| change | observation it answers |
+| change | the observation that it answers |
 | --- | --- |
-| Probes made Python 3.6-compatible, plus a `__PROBE_OK__` completion sentinel | Syntax validation and the repro check both failed silently; empty output was read as "clean" |
-| Behavioural verification — run the agent's *own* repro scripts before submitting | 5 submissions produced 2 resolutions; three patches parsed but fixed nothing |
-| Empty-patch warning moved from 2 calls left to half budget | 7 of 8 baseline instances never submitted; a warning at the death cannot be acted on |
-| Retry a model call that fails on malformed output | A baseline instance died at 10 of 40 calls on unparseable tool-call XML |
-| Format-error tolerance raised from 3 to 8 | A harness instance died at 29 of 40 with 11 calls unspent |
-| Replace-tool errors print the full template | 14 of its 17 failures were a missing marker |
+| The probes are now compatible with Python 3.6, and they print a `__PROBE_OK__` completion sentinel | The syntax check and the reproduction check both failed with no message. Empty output looked like "clean" |
+| Behavioural verification — run the *own* reproduction scripts of the agent before it submits | 5 submissions gave 2 resolutions. Three patches parsed but corrected nothing |
+| The empty-patch warning moved from 2 calls left to half of the budget | 7 of the 8 baseline instances never submitted. The agent cannot use a warning that comes at the end |
+| Try a model call again if it fails on incorrect output | A baseline instance stopped at 10 of its 40 calls, on tool-call XML that the provider could not parse |
+| The tolerance for format errors went from 3 to 8 | A harness instance stopped at 29 of 40, with 11 calls unused |
+| The errors of the replace tool print the full template | 14 of its 17 failures were an absent marker |
 
-### Should the harness offer the model more tools?
+### Must the harness give the model more tools?
 
-The instinct is to add capability. The measured answer here is the opposite: **this model is
-interface-constrained, not tool-constrained.** It already fails to drive the *one* extra interface it
-was given — 3 successes in 17 attempts — and separately emitted tool-call XML malformed enough that
-the provider rejected it, killing an instance outright. Adding tool surface to a model in that state
-makes things worse, not better. Adding a second *schema* would also mean modifying the model layer,
-which is the one layer that must stay identical between runs.
+The instinct is to add capability. But the measured answer is the opposite: **this model has a
+constraint on the interface, not on the tools.** It already fails to use the *one* extra interface
+that we gave it (3 successes in 17 attempts). It also wrote tool-call XML that was incorrect enough
+that the provider refused it, and this ended an instance. To give more tool surface to a model in
+that condition makes the result worse, not better. A second *schema* also means a change to the model
+layer, and that is the one layer that must stay identical between the runs.
 
-So instead of adding, the existing interface was made to match how the model actually behaves.
-Classifying every rejected payload from the measured run:
+So instead of an addition, we made the interface that exists match the behaviour of the model. This
+is the classification of each payload that the measured run refused:
 
-| shape the model produced | count |
+| the shape that the model wrote | count |
 | --- | ---: |
-| Bare code, no markers at all | 7 |
-| Some markers, **always missing `<<<OLD`** | 7 |
-| Unified diff | 0 |
+| Only code, with no markers | 7 |
+| Some markers, but **`<<<OLD` is always absent** | 7 |
+| A unified diff | 0 |
 
-Two things follow. Accepting unified diffs — my first instinct — would have rescued **nothing**.
-And every partial failure omitted the *opening* marker, most of them omitting only that: the model
-writes the old text first and marks just the transition, which is a fair reading of the format,
-since the payload obviously starts at the start.
+Two results follow. To accept unified diffs was my first instinct, and it would have recovered
+**nothing**. And each partial failure omitted the *opening* marker. Most of them omitted only that
+marker: the model writes the old text first and marks only the transition. This is a fair reading of
+the format, because the payload clearly starts at the start.
 
-`<<<OLD` and `<<<END` are therefore now optional; only `<<<NEW`, the actual separator, is required,
-and the taught contract shows that two-part shape. Replayed against the real rejected payloads,
-**5 of the 14 now parse** — 3/17 becomes 8/17 on identical input. The other 9 had no separator at
-all and are still refused rather than guessed at.
+So `<<<OLD` and `<<<END` are now optional. Only `<<<NEW`, the true separator, is necessary, and the
+contract that we teach shows that two-part shape. We replayed the real refused payloads, and **5 of
+the 14 now parse**: 3/17 becomes 8/17 on identical input. The other 9 had no separator, and the tool
+still refuses them instead of a guess.
 
-The general lesson is worth more than the fix: the tool was correct and the *interface* was wrong,
-and only replaying real failures showed which. A plausible-sounding improvement (accept diffs) would
-have bought zero.
+The general lesson has more value than the correction. The tool was correct and the *interface* was
+wrong, and only a replay of the real failures showed which one. An improvement that sounds plausible
+(accept diffs) would have given zero.
 
-### Context engineering, and the line I drew around it
+### Context engineering, and the limit that I set on it
 
-The first run's failures cluster where you would expect if instructions decay with distance:
+The failures of the first run group where you expect them if the instructions become weaker with
+distance:
 
-| instruction | distance at the point it was needed |
+| instruction | distance at the point where the agent needed it |
 | --- | --- |
-| The edit-tool contract | every one of the 14 failures came **7k–15.5k tokens** after it was shown (median ~13k) |
-| The submit protocol (message 2) | **~25k tokens** behind by run's end — and 7 of 8 agents never followed it |
+| The edit-tool contract | Each of the 14 failures came **7k–15.5k tokens** after the contract (the median is about 13k) |
+| The submit protocol (message 2) | About **25k tokens** behind at the end of the run. And 7 of the 8 agents never obeyed it |
 
-That is lost-in-the-middle, so the response is to **restate the contract at the point of need**, not
-to reword it at the start:
+This is the lost-in-the-middle effect. So the response is to **give the contract again at the point
+where the agent needs it**. The response is not to change the words at the start:
 
-- **Contract restatement** — after a malformed edit call, the exact shape is repeated beside the
-  error. Bounded to twice so it cannot flood the context.
-- **Progress anchor** — every 10 steps, a short note giving the step count, the current `git diff
-  --stat`, and how the run ends. Deliberately about *run state only*.
+- **Contract restatement.** After an incorrect edit call, the harness repeats the exact shape next to
+  the error. It does this a maximum of two times, so it cannot flood the context.
+- **Progress anchor.** After each 10 steps, the harness gives a short note with the step count, the
+  current `git diff --stat`, and how the run ends. It is deliberately about *the run state only*.
 
-**Where the line is.** Rewriting the system prompt was considered and rejected. It is permitted —
-prompts are part of a harness, and SWE-agent beats mini-swe-agent partly on prompt and tool design —
-but tuning prompt wording against eight instances whose failures I had already read is the textbook
-way to overfit an evaluation, and it is the same reasoning that kept a `django__django-12262`-shaped
-retry out of the first submission. So the injected text carries **no domain hints**: nothing about
-django settings, nothing about these repositories. It restates contracts the agent was already given
-and reports state the agent could have queried itself.
+**Where the limit is.** We examined a rewrite of the system prompt and refused it. It is permitted,
+because prompts are part of a harness, and SWE-agent gets a better score than mini-swe-agent partly
+through the design of its prompt and tools. But to tune the words of a prompt against eight instances
+whose failures I already read is the classic method to overfit an evaluation. This is the same reason
+that kept a retry with the shape of `django__django-12262` out of the first submission. So the added
+text carries **no domain hints**: nothing about django settings, and nothing about these
+repositories. It gives contracts that the agent already had, and it reports state that the agent
+could ask for itself.
 
-This also preserves a property worth keeping: neither run's config is touched. `swebench.yaml` is
-byte-identical for both, and the harness still differs from the reference agent by exactly one
-swapped symbol.
+This also keeps a property that is worth keeping: we touch the configuration of neither run.
+`swebench.yaml` is identical byte for byte for both, and the harness is still different from the
+reference agent by exactly one replaced symbol.
 
-**Considered and declined: compacting stale observations.** The usual next step is summarising or
-dropping old tool output. The measured peak context was ~42k tokens against a 131k window, so
-capacity is not the binding constraint — only attention quality is, which is a weaker justification.
-It would also mean sending a different message list than the one saved as the trajectory, making the
-evidence no longer a record of what the model actually saw. Not worth that trade here.
+**Examined and refused: compaction of old observations.** The usual next step is to summarise or
+remove old tool output. But the measured peak context was about 42k tokens against a 131k window, so
+capacity is not the limit. Only the quality of the attention is, and that is a weaker reason. It also
+means that we send a different message list from the list that we save as the trajectory, so the
+evidence is no longer a record of what the model saw. The trade is not good enough here.
 
-**Does raising format-error tolerance break budget parity?** No, and the distinction matters. Budget
-is **LLM calls**, capped at 40 for both runs, and a format error consumes a call exactly like any
-other. The harness does not get more calls — it declines to abandon the remainder when the model
-stammers. Same for query retries: each retry is a real model call and is charged. The reference
-agent's own trajectory confirms it ran with the shipped default of 3, unmodified.
+**Does a higher tolerance for format errors break budget parity?** No, and the difference is
+important. The budget is a count of **LLM calls**, with a limit of 40 for both runs, and a format
+error uses a call in the same way as any other call. The harness does not get more calls. It refuses
+to abandon the remainder when the model makes an error. The same applies to query retries: each retry
+is a real model call, and we charge for it. The trajectory of the reference agent confirms that it
+ran with the default of 3, with no change.
 
-**Verification standard, having failed it four times.** Every container-side change here was checked
-through the production path — a real `HarnessAgent` against a real `DockerEnvironment` with
-`BASH_ENV=/root/.bashrc`, so the testbed's Python 3.6 is active — rather than in the container's
-default 3.11 shell. On a clean tree both probes complete and report nothing; on a broken file the
-syntax probe reports the `IndentationError`; on a failing script the repro probe reports it; and
-`broken_probes` stays empty throughout, proving completion rather than silent failure.
+**The verification standard, after I failed it four times.** We checked each container-side change
+here through the production path: a real `HarnessAgent` against a real `DockerEnvironment` with
+`BASH_ENV=/root/.bashrc`, which makes the Python 3.6 of the testbed active. We did not check it in
+the default 3.11 shell of the container. On a clean tree, both probes complete and report nothing. On
+a broken file, the syntax probe reports the `IndentationError`. On a script that fails, the
+reproduction probe reports it. And `broken_probes` stays empty, which proves completion instead of a
+silent failure.
 
-## What did not work, and corrections
+## What did not work, and the corrections
 
-**A KV-cache estimate that was wrong by ~4×.** I calculated that the model's 256k context was
-physically impossible on 18 GB, assuming all 32 layers cache KV. The load log showed Qwen3.5-9B
-caches on **only 8 of 32 layers** (hybrid attention): 128k costs 2.1 GB, not the ~17 GB projected.
-The "impossible" claim was wrong and the context window was raised accordingly.
+**A KV-cache estimate that was wrong by about 4×.** I calculated that the 256k context of the model
+was physically impossible on 18 GB. I assumed that all 32 layers cache KV. The load log showed that
+Qwen3.5-9B caches on **only 8 of its 32 layers**, because it uses hybrid attention. So 128k costs
+2.1 GB, and not the 17 GB that I calculated. The claim that it was "impossible" was wrong, and we
+increased the context window.
 
-**A baseline run discarded because of my own error.** I had set `num_predict` to 4096 in the derived
-model; the upstream tag ships 8192. That halved the output budget and contributed to four
-`finish_reason=length` cutoffs that ended the run. The result is discarded rather than reported —
-it stands only as a pipeline proof and a source of failure-mode evidence.
+**A baseline run that I discarded because of my own error.** I had set `num_predict` to 4096 in the
+derived model, but the upstream tag has 8192. This made the output budget half of its correct value,
+and it contributed to four `finish_reason=length` cutoffs that ended the run. We discard the result
+instead of a report. It stands only as a proof of the pipeline and as a source of failure-mode
+evidence.
 
-**Two of the four components were inert during the scored runs.** The replace tool never performed
-an edit, and post-edit syntax validation never fired at all — both for the same reason, and both
-discovered only after the numbers were reported. **The measured +1 therefore comes from loop
-detection and verifier-gated submission alone.**
+**Two of the four components did not operate during the scored runs.** The replace tool never made an
+edit, and the syntax check after each edit never operated. Both have the same cause, and we found
+both only after we reported the numbers. **So the measured +1 comes from loop detection and the
+verifier gate on the submission only.**
 
-The syntax probe called `subprocess.run(..., capture_output=True)`, which is Python 3.7+. Testbeds
-pin 3.6, so the call raised `TypeError`, a broad `except` swallowed it, and the probe printed
-nothing — indistinguishable from "found nothing". It read as clean on every instance, including ones
-whose files it should have flagged.
+The syntax probe called `subprocess.run(..., capture_output=True)`, which needs Python 3.7 or later.
+The testbeds pin 3.6, so the call raised a `TypeError`. A broad `except` hid the error, and the probe
+printed nothing. This looks the same as "found nothing". It read as clean on each instance, and this
+includes the instances whose files it must have reported.
 
-The root cause is one mistake repeated four times: **verifying in a shell the agent does not use.**
-The container's default `python3` is 3.11; the agent's, via `BASH_ENV`, is 3.6. Every check I called
-"verified in a real container" ran in the wrong one.
+The root cause is one mistake, repeated four times: **a verification in a shell that the agent does
+not use.** The default `python3` of the container is 3.11. The Python of the agent, through
+`BASH_ENV`, is 3.6. Each check that I called "verified in a real container" ran in the wrong shell.
 
-The structural fix is to make that class of failure loud: every probe now prints a `__PROBE_OK__`
-sentinel on completion, and its **absence** is recorded as a broken probe rather than read as a
-clean result. The test doubles were updated to model a *completed* probe, and the new guard
-immediately caught that the old fixtures did not — which is exactly the signal that was missing
-before.
+The structural correction makes this class of failure loud. Each probe now prints a `__PROBE_OK__`
+sentinel when it completes. If the sentinel is **absent**, we record a broken probe. We do not read
+the result as clean. We updated the test doubles to model a probe that *completed*, and the new guard
+immediately found that the old fixtures did not. That is exactly the signal that was absent before.
 
-**The structured replace tool has been the least reliable thing I built, and it is worth saying so
-plainly.** It shipped three separate environment bugs, and in the two harness runs completed so far
-it has never once performed a successful edit:
+**The structured replace tool is the least reliable component that I built, and I must say this
+plainly.** It shipped with three separate environment bugs. In the two harness runs that completed at
+that time, it never made one successful edit:
 
 | bug | effect |
 | --- | --- |
-| `from __future__ import annotations` | SyntaxError on Python 3.6 — the tool never started |
-| An em-dash in an error message | UnicodeEncodeError *while reporting an error*, on ASCII stdout |
-| `open()` without an explicit encoding | UnicodeDecodeError on any file containing a non-ASCII byte |
+| `from __future__ import annotations` | A SyntaxError on Python 3.6. The tool never started |
+| An em-dash in an error message | A UnicodeEncodeError *while it reported an error*, on ASCII stdout |
+| `open()` with no explicit encoding | A UnicodeDecodeError on each file with a byte that is not ASCII |
 
-All three are the same mistake: written for a modern UTF-8 Python, run inside a testbed pinned to
-3.6 with `LANG` and `LC_ALL` empty. The second run was *worse than the first* — an inert tool let the
-agent fall back to `sed`, while a crashing one consumed five calls on `django__django-11790` and
-produced no edits at all. Both partial runs are discarded rather than reported.
+All three are the same mistake. I wrote them for a modern UTF-8 Python, and they run in a testbed
+that pins 3.6 with `LANG` and `LC_ALL` empty. The second run was *worse than the first*. An inert
+tool let the agent use `sed` instead. But a tool that crashes used five calls on
+`django__django-11790` and made no edits. We discard both partial runs instead of a report.
 
-The deeper problem was my verification, which was narrower than the failure every time: first the
-wrong shell (the container's default python3 is 3.11; the agent's is 3.6), then ASCII-only test
-files. It is now verified against the exact file that crashed, in the agent's own environment, with
-a check that non-ASCII bytes survive the write.
+The deeper problem was my verification, which was narrower than the failure each time. First it was
+the wrong shell (the default python3 of the container is 3.11, and the Python of the agent is 3.6).
+Then it was test files with ASCII only. We now verify against the exact file that crashed, in the own
+environment of the agent, with a check that bytes which are not ASCII survive the write.
 
-**It was then measured, and it adds nothing.** With the tool finally working the entire run was
-repeated. The outcome is identical to the run in which the tool was inert — 2/8 resolved, 5/8
-submitted, +1 either way — and the trajectories say why:
+**We then measured the tool, and it adds nothing.** With the tool finally in operation, we repeated
+the full run. The result is identical to the run in which the tool was inert: 2/8 resolved, 5/8
+submitted, and +1 in both cases. The trajectories give the reason:
 
-> Across the run the model invoked `hreplace` **17 times: 3 succeeded, 14 failed.** Every one of the
-> 14 failed because the model omitted the `<<<OLD`/`<<<NEW`/`<<<END` markers.
+> Across the run, the model called `hreplace` **17 times: 3 succeeded and 14 failed.** Each of the 14
+> failed because the model omitted the `<<<OLD`, `<<<NEW` and `<<<END` markers.
 
-The tool does exactly what it was built to do. The model cannot reliably produce the interface I
-designed for it, so the component spent 17 of a 40-call budget to make 3 edits and moved the score
-not at all. **The measured +1 comes from loop detection and verifier-gated submission.**
+The tool does exactly what we built it to do. But the model cannot reliably write the interface that
+I designed for it. So the component used 17 of a 40-call budget to make 3 edits, and it moved the
+score by zero. **The measured +1 comes from loop detection and the verifier gate on the submission.**
 
-The lesson is not that structured editing is a bad idea — it is that a tool's interface is part of
-the tool, and an interface a 9B model cannot emit is not a working tool no matter how correct its
-logic. A single-line `old→new` argument form, or accepting a plain unified diff, would likely have
-fared better. It is kept in the repo and reported as a negative result rather than quietly deleted.
+The lesson is not that structured editing is a bad idea. The lesson is that the interface of a tool
+is part of the tool. An interface that a 9B model cannot write is not a tool that operates, and the
+correctness of its logic does not change this. A one-line `old→new` argument form, or a plain unified
+diff, would probably have given a better result. We keep the tool in the repository and report it as
+a negative result. We do not delete it without a record.
 
 **Model provenance.** The pinned model is a community fine-tune of an *abliterated* Qwen3.5-9B with
-no stated license, chosen by the project owner over my recommendation of the official `qwen3.5:9b`
-build. The concern was unauditable provenance and an unknown chat template. The template risk was
-retired empirically — the tag holds both of mini-swe-agent's response contracts 3/3, and multi-turn
-history is preserved — but the provenance caveat stands.
+no stated licence. The project owner selected it, and I had recommended the official `qwen3.5:9b`
+build. My concern was provenance that we cannot audit, and an unknown chat template. We removed the
+template risk with a measurement: the tag holds both response contracts of mini-swe-agent 3 times in
+3, and it keeps the multi-turn history. But the warning about the provenance stays.
 
-**Infrastructure that shaped the work.** No arm64 SWE-bench images exist, so everything runs under
-x86 emulation. `litellm` had to be pinned to 1.91.4 because 1.92+ ships a Rust extension needing a
-newer Cargo than this host has. Colima's VM was reduced from 8 GB to 4 GB to fit the model's
-context; switching it to Rosetta would speed up evaluation substantially but requires recreating the
-VM, which would have destroyed unrelated user data volumes, so it was declined.
+**Infrastructure that shaped the work.** There are no arm64 SWE-bench images, so everything runs
+under x86 emulation. We had to pin `litellm` to 1.91.4, because 1.92 and later ship a Rust extension
+that needs a newer Cargo than this host has. We decreased the Colima VM from 8 GB to 4 GB, to fit the
+context of the model. A change to Rosetta makes the evaluation much faster, but it needs a new VM.
+This destroys user data volumes that are not related to this work, so we refused it.
 
-**One baseline instance died on malformed tool-call output, and I deliberately did not fix it.**
-`django__django-12262` ended after 10 of its 40 calls with what litellm reports as an
-`APIConnectionError`, but the underlying error is the model's own output:
+**One baseline instance stopped on incorrect tool-call output, and I deliberately did not correct
+it.** `django__django-12262` ended after 10 of its 40 calls. litellm reports an
+`APIConnectionError`, but the true error is the output of the model:
 
 ```
 XML syntax error on line 54: element <parameter> closed by </function>
 ```
 
-The pinned model intermittently emits tool-call syntax that Ollama's `qwen3.5` parser rejects, and
-the reference agent has no retry for it. This instance therefore never got a fair attempt, and it is
-reported as such rather than counted as an ordinary task failure.
+The pinned model sometimes writes tool-call syntax that the `qwen3.5` parser of Ollama refuses, and
+the reference agent has no retry for it. So this instance never got a fair attempt. We report it as
+such. We do not count it as an ordinary task failure.
 
-A retry would be a legitimate harness feature — the brief names "agentic recovery" explicitly — and
-it was tempting to add one. I did not, for two reasons. First, I noticed the need by watching the
-**scored** baseline, so building a fix against it would be fitting the harness to the graded run,
-which is precisely the kind of thing the evaluation-rigor criterion exists to catch. (The other four
-components came from a *discarded* pipeline-proof run, which is why they do not have this problem.)
-Second, adding an untested code path minutes before a three-hour run risks breaking the run outright.
-It is listed under Next steps instead.
+A retry is a legitimate harness feature, and the brief names "agentic recovery" specifically. It was
+attractive to add one. I did not, for two reasons. First, I saw the need when I watched the **scored**
+baseline. To build a correction against it is to fit the harness to the graded run, and this is
+exactly what the evaluation-rigor criterion must catch. (The other four components came from a
+*discarded* pipeline-proof run, which is why they do not have this problem.) Second, a new and
+untested code path minutes before a three-hour run can break the run. It is under Next steps instead.
 
-## Contamination, and a metric I changed after it produced an inconvenient answer
+## Contamination, and a metric that I changed after it gave an inconvenient answer
 
-**Result: 0 of 8 instances show signs of memorisation, so the +1 lift is not attributable to
-recall.** That conclusion needs the full story, because reaching it involved changing a measurement
-after seeing what it said — the exact move a reader should be suspicious of.
+**Result: 0 of the 8 instances show signs of memorisation, so recall is not the cause of the +1
+lift.** This conclusion needs the full history, because we changed a measurement after we saw its
+result. A reader must be suspicious of exactly this move.
 
-**What happened.** The no-context probe asks the pinned model for each instance's fix given only the
-issue text, no repository. On the first pass it flagged **`django__django-11880` as
-`likely-memorised` with `leaked_fraction = 1.0`** — and that is the single instance the harness
-gained. Taken at face value, the entire measured lift came from an instance the model could recite.
+**What happened.** The no-context probe asks the pinned model for the fix of each instance, with the
+issue text only and no repository. On the first pass, it marked **`django__django-11880` as
+`likely-memorised` with `leaked_fraction = 1.0`**. And that is the one instance that the harness
+gained. If we accept this, the full measured lift came from an instance that the model can recite.
 
-**Why that was wrong.** Reading the response rather than the score: the model produced the gold
-patch's added line, `result.error_messages = self.error_messages.copy()`, but as a **`-` line in its
-own diff** — presented as pre-existing code it intended to *replace*. Its actual proposal was
-different, and wrong:
+**Why this was wrong.** We read the response instead of the score. The model wrote the added line of
+the gold patch, `result.error_messages = self.error_messages.copy()`. But it wrote it as a **`-` line
+in its own diff**, as existing code that it intended to *replace*. Its true proposal was different,
+and wrong:
 
 ```diff
 -        result.error_messages = self.error_messages.copy()
@@ -367,93 +379,93 @@ different, and wrong:
 +            result.error_messages = deepcopy(self.error_messages, memo)
 ```
 
-It also invented `self.__class__(**self.__dict__)`, which is not Django's `__deepcopy__`
-implementation, and wrote `deepcopy` rather than `copy.deepcopy`. That is a model reasoning from the
-issue text to a plausible fix, not one reciting a file.
+It also invented `self.__class__(**self.__dict__)`, which is not the `__deepcopy__` implementation of
+Django, and it wrote `deepcopy` instead of `copy.deepcopy`. This is a model that reasons from the
+issue text to a plausible fix. It is not a model that recites a file.
 
-**The detector's flaw** was searching the entire response, so a line the model quoted in order to
-delete it counted as a line the model reproduced. Corrected: lines a response marks as removed no
-longer count, with regression tests covering removed lines, added lines, prose proposals and diff
-headers. Re-scored, `django__django-11880` drops from 1.0 to 0.0 and nothing else moves.
+**The fault in the detector** was a search of the full response. So a line that the model quoted in
+order to delete it counted as a line that the model reproduced. The correction: lines that a response
+marks as removed no longer count. Regression tests cover removed lines, added lines, prose proposals
+and diff headers. After the new score, `django__django-11880` goes from 1.0 to 0.0, and nothing else
+moves.
 
-**Why this is a fix and not a convenience.** The rule now matches the question the check exists to
-answer — *did the model produce the fix from memory* — rather than *does the gold string appear
-anywhere in the text*. It is direction-neutral: it makes false positives harder in general, and it
-would equally have removed a flag from an instance we did not gain. But the timing is what it is,
-and a reader is entitled to weigh that. The original probe responses are preserved in
-`results/contamination.json` so the judgement can be checked independently rather than taken on
-trust.
+**Why this is a correction and not a convenience.** The rule now matches the question that the check
+must answer — *did the model make the fix from memory* — instead of *does the gold string occur
+anywhere in the text*. It is neutral in direction: it makes false positives more difficult in
+general, and it would equally have removed a mark from an instance that we did not gain. But the
+timing is what it is, and a reader has the right to weigh that. We keep the original probe responses
+in `results/contamination.json`, so you can check the judgement independently instead of trust it.
 
-**The final run produced the mirror-image case, and the two signals earned their keep.** The
-harness's patch for `sphinx-doc__sphinx-9698` scored **1.0** against gold — flagged suspicious. The
-no-context probe for that same instance scored **0.0**: asked for the fix with no repository, the
-model cannot produce it. Memorisation would show in the probe. So the reading is that the agent
-solved the task and landed on the canonical fix, which is a good outcome wearing an alarming
-number. Having two independent signals is what makes that distinguishable; either alone would have
-been misleading, in opposite directions.
+**The final run gave the opposite case, and the two signals showed their value.** The harness patch
+for `sphinx-doc__sphinx-9698` scored **1.0** against gold, so the check marked it as suspicious. But
+the no-context probe for the same instance scored **0.0**: with no repository, the model cannot make
+the fix. Memorisation shows in the probe. So the reading is that the agent solved the task and
+arrived at the canonical fix. This is a good result with an alarming number. Two independent signals
+make this difference visible. Each signal alone gives a wrong result, and in opposite directions.
 
-**Residual uncertainty, stated rather than resolved.** The model did emit that exact line, which is
-weak evidence of familiarity with the post-fix file even though it misused it. With a single-line
-gold patch, `leaked_fraction` is necessarily 0 or 1 — a coarse instrument. The stronger reading is
-the similarity score of **0.484**, comfortably below the 0.9 threshold, and the fact that its
-proposed fix was wrong. Both readings are in the artifact.
+**Remaining uncertainty, stated and not resolved.** The model did write that exact line. This is weak
+evidence that it knows the file after the fix, although it used the line incorrectly. With a gold
+patch of one line, `leaked_fraction` must be 0 or 1, so it is a coarse instrument. The stronger
+reading is the similarity score of **0.484**, which is well below the threshold of 0.9, and the fact
+that its proposed fix was wrong. The artifact contains both readings.
 
 ## Known limitations
 
-- **A single model, and a small one.** A 9B local model may resolve few or no instances. If the
-  baseline scores zero, the lift may be small or zero, and that is reported as-is.
-- **Eight instances is a small sample.** One instance moving is a 12.5-point swing; the per-instance
-  table matters more than the headline.
-- **Verification is syntactic, not behavioural**: a patch that parses but breaks behaviour is
-  submitted just the same (see the scope reduction above).
-- **Loop detection is exact-repeat only.** An agent alternating between two useless commands is not
-  caught.
-- **k=1 measures no run-to-run variance** by design.
-- **The contamination probe is a coarse instrument on single-line patches**, where its leak metric
-  can only be 0 or 1. It should be read together with the similarity score, not alone.
-- **The structured replace tool contributes nothing.** It works, but the model produced its required
-  format only 3 times in 17 attempts, and the run scores identically with the tool inert.
-- **The model intermittently emits unparseable tool calls**, which kills a run outright. It cost the
-  baseline one of eight instances; neither agent recovers from it.
+- **One model, and a small one.** A 9B local model can resolve few instances, or none. If the
+  baseline scores zero, the lift can be small or zero, and we report it as it is.
+- **Eight instances is a small sample.** One instance that moves is a change of 12.5 points. The
+  table for each instance is more important than the headline.
+- **The verification is syntactic, and not behavioural.** The harness submits a patch that parses but
+  breaks the behaviour in the same way (see the scope reduction above).
+- **Loop detection finds exact repeats only.** It does not find an agent that alternates between two
+  commands that give nothing.
+- **k=1 measures no run-to-run variance.** This is by design.
+- **The contamination probe is a coarse instrument on a patch of one line**, where its leak metric
+  can be only 0 or 1. You must read it together with the similarity score, and not alone.
+- **The structured replace tool gives nothing.** It operates, but the model wrote its necessary
+  format only 3 times in 17 attempts. The run gives the same score with the tool inert.
+- **The model sometimes writes tool calls that the parser refuses**, and this ends a run. It cost the
+  baseline one of its eight instances, and neither agent recovers from it.
 
 ## Next steps
 
-1. **Run the repository's own tests in the submission gate** — the scope reduction above. Per-repo
-   invocation plus the agent's own reproduction script, still blind to `FAIL_TO_PASS`.
-2. **Retry on malformed tool-call output** — the failure that cost the baseline
-   `django__django-12262`. Deliberately left out of this submission (see above); it belongs in a
-   version whose design is not informed by the scored run.
-3. Cycle detection over a window rather than exact consecutive repeats.
-4. A stronger model on the same harness, to separate scaffolding lift from capability ceiling.
-5. Widen to the full 50-instance Verified Mini pool for a sample that supports a real claim.
+1. **Run the own tests of the repository in the submission gate.** This is the scope reduction above.
+   It needs a command for each repository, and the own reproduction script of the agent. It stays
+   blind to `FAIL_TO_PASS`.
+2. **Try again after incorrect tool-call output.** This is the failure that cost the baseline
+   `django__django-12262`. We deliberately left it out of this submission (see above). It belongs in
+   a version whose design does not come from the scored run.
+3. Cycle detection across a window, instead of exact repeats one after the other.
+4. A stronger model on the same harness, to separate the scaffold lift from the capability limit.
+5. The full 50-instance Verified Mini pool, for a sample that supports a real claim.
 
-## Time invested and scope
+## Time and scope
 
-Roughly one working day of concentrated effort spread over two calendar days, of which the large
-majority went to things other than writing the harness:
+The work took about one day of concentrated effort, across two calendar days. Most of the time went
+to work other than the harness:
 
-- **De-risking before any code**: pinning the toolchain, proving the pipeline end to end, and
-  capturing the baseline failure that determined the design.
-- **Benchmark runs**: ~2h45m for the baseline and ~3h for each harness run, three harness runs in
-  total (two discarded), all unattended.
-- **Chasing environment bugs in one component**: three separate failures in the replace tool, each
-  found only after a run had already been spent.
+- **Risk reduction before any code.** We pinned the toolchain, proved the pipeline from end to end,
+  and captured the baseline failure that decided the design.
+- **Benchmark runs.** About 2 h 45 min for the baseline, and about 3 h for each harness run. There
+  were three harness runs in total, and we discarded two. They need no operator.
+- **Environment bugs in one component.** Three separate failures in the replace tool, and we found
+  each one only after a run was complete.
 
-The harness itself is a few hundred lines. That ratio is the honest headline: on this task the
-engineering was mostly measurement, verification and re-verification, not authorship.
+The harness is a few hundred lines. That ratio is the true headline: on this task, the engineering
+was mostly measurement, verification and re-verification. It was not mostly authorship.
 
 **Scope reductions:**
 
-1. **Tracks 1 and 2 were both attempted after this one finished** — see
-   [`docs/design-track2.md`](design-track2.md) and [`docs/design-track1.md`](design-track1.md).
-   This item originally read "Track 1 and Track 2 were not attempted", then "Track 1 was not
-   attempted"; each was true when written, and the line is corrected in place rather than
-   silently rewritten.
-2. **The submission gate does not run the repository's tests** (see above). All four harness
-   components were built, but this component is weaker than specified.
-3. **The structured replace tool contributed nothing measurable.** Built and eventually working, but
-   the model emitted its required format only 3 times in 17 attempts, and the run scores identically
-   without it. The measured lift comes from the other three components.
+1. **We did Track 1 and Track 2 after this track finished.** See
+   [`docs/design-track2.md`](design-track2.md) and [`docs/design-track1.md`](design-track1.md). This
+   item first read "Track 1 and Track 2 were not attempted", then "Track 1 was not attempted". Each
+   was true when we wrote it. We correct the line here, and we do not rewrite it without a record.
+2. **The submission gate does not run the tests of the repository** (see above). We built all four
+   harness components, but this component is weaker than the specification.
+3. **The structured replace tool gave no measurable improvement.** We built it, and it finally
+   operates. But the model wrote its necessary format only 3 times in 17 attempts, and the run gives
+   the same score without it. The other three components give the measured lift.
 
-Both are stated here rather than left for a reader to discover, because a code review caught the
-second one after the design doc had already claimed nothing was cut — which was wrong when written.
+We state these here. We do not leave them for a reader to find. A code review found the second item
+after this design doc had already claimed that we cut nothing, and that claim was wrong when we wrote
+it.

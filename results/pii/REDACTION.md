@@ -1,6 +1,6 @@
 # Redaction CLI — demonstration and guarantee verification
 
-Produced by scripts/redact.py against models/pii-xlmr (seed 0 run).
+scripts/redact.py made this output, against models/pii-xlmr (the seed 0 run).
 
 ## Output
 
@@ -31,13 +31,13 @@ Please contact John Smith at john99@example.com
 
 ```
 
-Note the particles: `김철수는` -> `[PER]는` and `박지은이` -> `[PER]이`. The span stops
-before the particle, which is what the Hangul pre-split exists to make representable.
+Look at the particles: `김철수는` -> `[PER]는` and `박지은이` -> `[PER]이`. The span stops
+before the particle. The Hangul pre-split exists to make this span possible to represent.
 
 ## Guarantee 1 — no network at inference
 
-The script sets `HF_HUB_OFFLINE` before importing transformers. Verified by pointing
-the hub at a dead port: any hub call would fail, and it does not.
+The script sets `HF_HUB_OFFLINE` before it imports transformers. We verified this: we
+pointed the hub at a dead port. Any hub call fails, and the script makes no such call.
 
 ```
 $ HF_ENDPOINT=http://127.0.0.1:1 uv run --frozen python scripts/redact.py \
@@ -64,8 +64,8 @@ $ HF_ENDPOINT=http://127.0.0.1:1 uv run --frozen python scripts/redact.py \
 
 ## Guarantee 2 — CPU only
 
-The device is CPU unconditionally; there is no flag to change it. Verified with the
-accelerator disabled.
+The device is always a CPU, and there is no flag to change it. We verified this with
+the accelerator off.
 
 ```
 $ PYTORCH_MPS_DISABLE=1 uv run --frozen python scripts/redact.py \

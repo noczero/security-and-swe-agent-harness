@@ -1,23 +1,25 @@
-# What the model outputs
+# What the model gives you
 
-Produced by `scripts/redact.py` against `models/pii-xlmr-v2`. Regenerate with the commands shown.
+`scripts/redact.py` made this output, against `models/pii-xlmr-v2`. The commands below make it
+again.
 
 ## The contract
 
-For each input string the model returns three things:
+For each input string, the model returns three items:
 
-1. **`text`** — the input, NFC-normalised. All offsets are defined against *this*, not against
-   what you passed in. Normalisation can change character indices, so returning offsets against
-   the original string would be wrong whenever the two differ.
-2. **`spans`** — zero or more non-overlapping entities, each with `start`, `end`, `label` and the
-   sliced `text`. `end` is exclusive, so `text[start:end]` is exactly the entity.
-3. **`redacted`** — the same string with each span replaced by `[LABEL]`.
+1. **`text`** — the input, normalised to NFC. Each offset is defined against *this* string, and not
+   against the string that you gave. Normalisation can change a character index. So an offset
+   against the original string is wrong when the two strings are different.
+2. **`spans`** — zero or more entities that do not overlap. Each span has a `start`, an `end`, a
+   `label` and the `text` of the slice. The `end` is exclusive, so `text[start:end]` is exactly the
+   entity.
+3. **`redacted`** — the same string, with `[LABEL]` in the place of each span.
 
-Labels are exactly the seven the brief names, and nothing else: `PER`, `RRN`, `PHONE`, `EMAIL`,
-`ADDRESS`, `CARD`, `ORG`. There is no confidence score — the model emits an argmax label per
-tagging unit, and a span is a maximal run of them.
+The labels are exactly the seven labels that the brief names, and no other label: `PER`, `RRN`,
+`PHONE`, `EMAIL`, `ADDRESS`, `CARD` and `ORG`. There is no confidence score. The model gives an
+argmax label for each tagging unit, and a span is the longest sequence of them.
 
-## Human-readable output
+## Output for a person to read
 
 ```
 $ uv run --frozen python scripts/redact.py --weights models/pii-xlmr-v2 --text "..."
@@ -68,25 +70,26 @@ Please contact John Smith at john99@example.com
 
 ```
 
-Four of these are worth reading closely.
+Read four of these examples closely.
 
-**Particles survive redaction.** `김철수는` becomes `[PER]는` and `박지은이` becomes `[PER]이`.
-The span stops at the name; the grammatical particle is not part of it and stays in the text.
-This is the single hardest thing about Korean PII and the reason for the syllable pre-split.
+**A particle survives the redaction.** `김철수는` becomes `[PER]는`, and `박지은이` becomes `[PER]이`.
+The span stops at the name. The grammatical particle is not part of the name, and it stays in the
+text. This is the most difficult part of Korean PII, and it is the reason for the syllable
+pre-split.
 
-**The same RRN is found with and without a cue word.** Sentences 2 and 3 carry the identical
-number; the first announces it with 주민등록번호, the second says nothing at all. An earlier
-version of this model got the second one wrong — it had learned the cue word rather than the
-number's shape, and labelled 40 of 61 such cases `PHONE`.
+**The model finds the same RRN with a cue word and without one.** Sentences 2 and 3 carry the
+identical number. The first sentence announces it with 주민등록번호, and the second sentence says
+nothing. An earlier version of this model got the second sentence wrong. It had learned the cue word
+instead of the shape of the number, and it gave the label `PHONE` to 40 of 61 such cases.
 
-**Numbers that are not PII are left alone.** `20260803-1147` is an order number shaped exactly
-like an RRN, and the date is left intact. Before negatives were added to training, the model
-flagged both.
+**The model does not touch a number that is not PII.** `20260803-1147` is an order number with
+exactly the shape of an RRN, and the date also stays complete. Before we added negatives to the
+training data, the model marked both of them.
 
-**`삼성물산 건설부문` is a real organisation name** from KLUE-NER, included here because ORG on
-real prose is the model's weakest type (F1 0.643). It happens to get this one right.
+**`삼성물산 건설부문` is a real organisation name** from KLUE-NER. It is here because ORG on real
+prose is the weakest type of the model (F1 0.643). The model gets this one correct.
 
-## Machine-readable output
+## Output for a machine to read
 
 ```
 $ uv run --frozen python scripts/redact.py --weights models/pii-xlmr-v2 --json \
@@ -123,47 +126,50 @@ $ uv run --frozen python scripts/redact.py --weights models/pii-xlmr-v2 --json \
 }
 ```
 
-A sentence with no PII returns an empty `spans` list and a `redacted` string identical to
-`text` — not an error, and not a null.
+A sentence with no PII returns an empty `spans` list, and a `redacted` string that is identical to
+`text`. This is not an error, and it is not a null.
 
-## How a span is produced
+## How the code makes a span
 
-The path from logits to the JSON above, because "the model outputs spans" hides three steps
-where offsets can drift:
+This is the path from the logits to the JSON above. The statement "the model outputs spans" hides
+three steps where an offset can move:
 
-1. **Normalise to NFC.** Once, at ingest. Every offset below refers to this string.
-2. **Pre-split into tagging units** — one per Hangul syllable, Latin words and digit runs kept
-   whole. Units carry `(start, end)` offsets into the text; the text itself is never modified.
-3. **Tokenize and predict.** Each unit is fed as a pre-split word. The model emits one label
-   distribution per subword; we read the **argmax of each unit's first subword**, which is the
-   position the loss supervised.
-4. **Decode BIO to spans.** A `B-X` opens a span, matching `I-X` extend it, anything else closes
-   it. The span's character offsets come from the *units*, never from the tokenizer.
-5. **Resolve overlaps.** Longest span wins; ties break by schema priority
-   `RRN > CARD > PHONE > EMAIL > ADDRESS > ORG > PER`. Output spans never overlap.
-6. **Redact right-to-left.** A placeholder is almost never the same length as the entity it
-   replaces, so substituting left-to-right would invalidate every later offset the moment the
-   first one landed.
+1. **Normalise to NFC.** One time, when the text enters. Each offset below refers to this string.
+2. **Pre-split into tagging units.** There is one unit for each Hangul syllable. A Latin word and a
+   sequence of digits stay complete. Each unit carries a `(start, end)` offset into the text, and
+   the text itself never changes.
+3. **Tokenize and predict.** The code gives each unit as a pre-split word. The model gives one label
+   distribution for each subword. We read the **argmax of the first subword of each unit**, which is
+   the position that the loss supervised.
+4. **Decode BIO into spans.** A `B-X` opens a span. An `I-X` that matches makes the span longer. Any
+   other label closes the span. The character offsets of the span come from the *units*, and never
+   from the tokenizer.
+5. **Resolve the overlaps.** The longest span wins. If two spans have the same length, the schema
+   priority decides: `RRN > CARD > PHONE > EMAIL > ADDRESS > ORG > PER`. The output spans never
+   overlap.
+6. **Redact from right to left.** A placeholder is almost never the same length as the entity that
+   it replaces. So a substitution from left to right makes each later offset invalid as soon as the
+   first substitution happens.
 
-Step 4 is where most implementations go wrong. Reading offsets from
-`return_offsets_mapping` scored a *known-correct* model 0/6 in testing, because XLM-R emits a
-lone `▁` token whose offset points at the following character.
+Step 4 is where most implementations are wrong. In our tests, a read of the offsets from
+`return_offsets_mapping` scored a *known-correct* model 0 of 6, because XLM-R writes a single `▁`
+token whose offset points at the next character.
 
-## What the output does not include
+## What the output does not contain
 
-- **No confidence scores.** The operating point is plain argmax. A production redaction tool
-  should expose a threshold and sit further toward recall — see the design doc's
-  precision/recall section, which argues the shipped balance is not the right one.
-- **No overlapping or nested spans.** An ORG inside an ADDRESS is part of that address.
-- **No detection of types outside the seven.** Passports, bank accounts, IP addresses and
-  credentials are out of scope and will be silently ignored.
-- **No document structure.** Input is treated as independent sentences.
+- **No confidence scores.** The operating point is a simple argmax. A production redaction tool must
+  give a threshold and sit nearer to recall. See the precision and recall section of the design doc,
+  which argues that the shipped balance is not the correct one.
+- **No spans that overlap or nest.** An ORG inside an ADDRESS is part of that address.
+- **No detection of a type outside the seven.** Passports, bank accounts, IP addresses and
+  credentials are out of the scope, and the model ignores them with no message.
+- **No document structure.** The code treats the input as independent sentences.
 
-## Guarantees, verified rather than asserted
+## Guarantees that we verified, and did not assert
 
-**No network at inference.** `HF_HUB_OFFLINE` is set before transformers is imported, so a hub
-call raises rather than silently succeeding on a connected machine. Verified by pointing the
-hub at a dead port:
+**There is no network at inference.** The code sets `HF_HUB_OFFLINE` before it imports transformers.
+So a hub call raises an error. It does not succeed without a message on a machine with a connection.
+We verified this: we pointed the hub at a dead port.
 
 ```
 $ HF_ENDPOINT=http://127.0.0.1:1 uv run --frozen python scripts/redact.py \
@@ -188,9 +194,9 @@ $ HF_ENDPOINT=http://127.0.0.1:1 uv run --frozen python scripts/redact.py \
 }
 ```
 
-**CPU only.** The device is CPU unconditionally; there is deliberately no flag to change it,
-because a switch that quietly promoted it to MPS would make the claim untestable. Verified with
-the accelerator disabled:
+**CPU only.** The device is always a CPU. There is deliberately no flag to change it, because a
+switch that quietly moves it to MPS makes the claim impossible to test. We verified this with the
+accelerator off:
 
 ```
 $ PYTORCH_MPS_DISABLE=1 uv run --frozen python scripts/redact.py \
@@ -215,6 +221,7 @@ $ PYTORCH_MPS_DISABLE=1 uv run --frozen python scripts/redact.py \
 }
 ```
 
-**Latency: 7.3 ms/sentence** on CPU over the ten-sentence batch above, single-threaded on an
-M3 Pro. Inference is also bitwise reproducible — forward passes are identical across repeats on
-both CPU and MPS, even though the *training* that produced the weights is not.
+**Latency: 7.3 ms for each sentence** on a CPU, across the batch of ten sentences above, with one
+thread on an M3 Pro. The inference is also reproducible bit for bit. The forward passes are
+identical across repeats, on both a CPU and MPS. But the *training* that made the weights is not
+reproducible.
